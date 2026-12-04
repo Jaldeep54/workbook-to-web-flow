@@ -38,6 +38,7 @@ export const RESOURCES = {
   roles: "roles",
   permissions: "permissions",
   directSelling: "direct_selling",
+  routePlans: "route_plans",
 } as const;
 
 export type Resource = (typeof RESOURCES)[keyof typeof RESOURCES];
@@ -242,6 +243,14 @@ export const PERMISSION_CATALOGUE: PermissionDefinition[] = [
     label: "Direct Selling",
     group: "Operations",
     description: "Direct cash sales — product, cost, payment and profit tracking",
+    actions: [...CRUD],
+  },
+  {
+    resource: RESOURCES.routePlans,
+    label: "Delivery Routes",
+    group: "Operations",
+    description:
+      "Optimized delivery routes: generate from the delivery sheet, share with drivers, track progress",
     actions: [...CRUD],
   },
 ];

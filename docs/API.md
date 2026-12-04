@@ -399,6 +399,32 @@ the current direct rate. Other edits keep the sale's saved price.
 − (variable costs + payouts + change money paid)`. The
 `directSalePaymentsTotal` field is the sum of direct-sale `payment_amount`.
 
+## Delivery routes
+
+Optimized delivery routes: pick orders on the delivery sheet, generate the shortest route from the godown, share the link with a driver, track progress.
+
+| Method | Path | Permission |
+| --- | --- | --- |
+| GET | `/route-plans?date=` | `route_plans:view` |
+| POST | `/route-plans` | `route_plans:create` |
+| GET | `/route-plans/godown` | `route_plans:view` |
+| PUT | `/route-plans/godown` | `route_plans:update` |
+| GET | `/route-plans/:id` | `route_plans:view` |
+| PATCH | `/route-plans/:id` (`status: Active\|Closed`, driver fields) | `route_plans:update` |
+| DELETE | `/route-plans/:id` | `route_plans:delete` |
+
+`POST /route-plans` takes `{ order_ids, date, driver_name?, driver_phone?, godown? }` and returns `{ plan, skipped }`. Orders that are already delivered, cancelled or whose shop has no map location are listed in `skipped` instead of being routed. Stops are ordered by shortest path from the godown (exact for up to 12 stops, 2-opt/or-opt above that, straight-line distance).
+
+**Driver link (no login).** The unguessable token in `/route/<token>` is the credential; these endpoints are mounted before `authenticate` and can only touch that one plan.
+
+| Method | Path | Notes |
+| --- | --- | --- |
+| GET | `/route-links/:token` | Route, stops, progress, `next_stop_id`. `410` once closed or expired. |
+| POST | `/route-links/:token/stops/:stopId/complete` | Marks the stop's order Delivered (delivery + payment created, same as the delivery sheet). Idempotent. |
+| POST | `/route-links/:token/stops/:stopId/undo` | Reverts a mistaken tap; `409` once payment has been collected. |
+
+A stop's status is read from its order, so a delivery marked from the driver's phone, the delivery sheet or Field Operations shows up everywhere. Links expire two days after the delivery date and can be closed from the office.
+
 ## Dashboard and reports
 
 | Method | Path | Permission |

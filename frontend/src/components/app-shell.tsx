@@ -21,6 +21,7 @@ import {
   UserCog,
   UserCheck,
   ShoppingBag,
+  Route as RouteIcon,
 } from "lucide-react";
 import { useMemo, useState, type ReactNode } from "react";
 
@@ -71,6 +72,12 @@ const NAV: Array<{
     label: "Delivery sheet",
     icon: CalendarDays,
     resource: RESOURCES.orders,
+  },
+  {
+    to: "/route-plans",
+    label: "Delivery routes",
+    icon: RouteIcon,
+    resource: RESOURCES.routePlans,
   },
   { to: "/deliveries", label: "Deliveries", icon: Truck, resource: RESOURCES.deliveries },
   { to: "/payments", label: "Payments", icon: CreditCard, resource: RESOURCES.payments },

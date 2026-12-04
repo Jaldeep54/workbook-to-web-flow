@@ -1,6 +1,6 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useMemo, useState } from "react";
-import { Download, FileText, Send } from "lucide-react";
+import { Download, FileText, Route as RouteIcon, Send } from "lucide-react";
 import { toast } from "sonner";
 
 import { PageHeader } from "@/components/app-shell";
@@ -9,6 +9,7 @@ import { HighlightedDatePicker } from "@/components/highlighted-date-picker";
 import { MonthPicker } from "@/components/month-picker";
 import { ShopAreaFilter } from "@/components/filter-bar";
 import { StatCard } from "@/components/stat-card";
+import { RoutePlanDialog, type RouteCandidate } from "@/components/route-plan-dialog";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import { Checkbox } from "@/components/ui/checkbox";
@@ -51,6 +52,8 @@ export function DeliverySheetPage({
   // orders:manage rather than plain update.
   const canSetStatus = can(RESOURCES.orders, "manage") || fieldOperationsAccess;
   const canGenerateBills = can(RESOURCES.bills, "create") || fieldOperationsAccess;
+  const canPlanRoutes = can(RESOURCES.routePlans, "create");
+  const [routeDialogOpen, setRouteDialogOpen] = useState(false);
   const [date, setDate] = useState(todayISO());
   const [fy, setFy] = useState(currentFinancialYear());
   const [month, setMonth] = useState(currentMonth());
@@ -130,6 +133,24 @@ export function DeliverySheetPage({
       .map((p) => `${p.short_name} × ${num(qtyFor(order, p.id))}`)
       .join(", ");
 
+  // Selected orders that are still to be delivered — a delivered or cancelled
+  // order has nothing left to route.
+  const routeCandidates = useMemo<RouteCandidate[]>(
+    () =>
+      orders
+        .filter((o) => selected.has(o.id) && o.status !== "Delivered" && o.status !== "Cancelled")
+        .map((o) => {
+          const shop = shopById.get(o.shop_id);
+          return {
+            orderId: o.id,
+            shopName: o.shops?.shop_name ?? shop?.shop_name ?? "Unknown shop",
+            orderNo: o.order_no,
+            hasLocation: shop?.latitude != null && shop?.longitude != null,
+          };
+        }),
+    [orders, selected, shopById],
+  );
+
   const totalQty = orders.reduce((a, o) => a + Number(o.total_qty), 0);
   const delivered = orders.filter((o) => o.status === "Delivered").length;
 
@@ -191,6 +212,15 @@ export function DeliverySheetPage({
             >
               <Download className="size-4" /> Export
             </Button>
+            {canPlanRoutes && (
+              <Button
+                disabled={routeCandidates.length === 0}
+                onClick={() => setRouteDialogOpen(true)}
+              >
+                <RouteIcon className="size-4" /> Generate optimized route plan
+                {routeCandidates.length > 0 ? ` (${routeCandidates.length})` : ""}
+              </Button>
+            )}
             {canGenerateBills && (
               <Button
                 variant="outline"
@@ -203,6 +233,13 @@ export function DeliverySheetPage({
             )}
           </>
         }
+      />
+
+      <RoutePlanDialog
+        open={routeDialogOpen}
+        onOpenChange={setRouteDialogOpen}
+        candidates={routeCandidates}
+        date={date}
       />
 
       <div className="mb-6 grid gap-4 sm:grid-cols-3">

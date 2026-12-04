@@ -28,8 +28,11 @@ import { Route as AuthenticatedReportsRouteImport } from './routes/_authenticate
 import { Route as AuthenticatedSalespersonDashboardRouteImport } from './routes/_authenticated/salesperson-dashboard'
 import { Route as AuthenticatedSettingsRouteImport } from './routes/_authenticated/settings'
 import { Route as AuthenticatedSkuOpportunityRouteImport } from './routes/_authenticated/sku-opportunity'
+import { Route as RouteTokenRouteImport } from './routes/route.$token'
 import { Route as AuthenticatedAdminRolesRouteImport } from './routes/_authenticated/admin.roles'
 import { Route as AuthenticatedAdminUsersRouteImport } from './routes/_authenticated/admin.users'
+import { Route as AuthenticatedRoutePlansIndexRouteImport } from './routes/_authenticated/route-plans.index'
+import { Route as AuthenticatedRoutePlansPlanIdRouteImport } from './routes/_authenticated/route-plans.$planId'
 import { Route as AuthenticatedShopsIndexRouteImport } from './routes/_authenticated/shops.index'
 import { Route as AuthenticatedShopsShopIdRouteImport } from './routes/_authenticated/shops.$shopId'
 import { Route as AuthenticatedShopsMapRouteImport } from './routes/_authenticated/shops.map'
@@ -134,6 +137,11 @@ const AuthenticatedSkuOpportunityRoute =
     path: '/sku-opportunity',
     getParentRoute: () => AuthenticatedRouteRoute,
   } as any)
+const RouteTokenRoute = RouteTokenRouteImport.update({
+  id: '/route/$token',
+  path: '/route/$token',
+  getParentRoute: () => rootRouteImport,
+} as any)
 const AuthenticatedAdminRolesRoute = AuthenticatedAdminRolesRouteImport.update({
   id: '/admin/roles',
   path: '/admin/roles',
@@ -144,6 +152,18 @@ const AuthenticatedAdminUsersRoute = AuthenticatedAdminUsersRouteImport.update({
   path: '/admin/users',
   getParentRoute: () => AuthenticatedRouteRoute,
 } as any)
+const AuthenticatedRoutePlansIndexRoute =
+  AuthenticatedRoutePlansIndexRouteImport.update({
+    id: '/route-plans/',
+    path: '/route-plans/',
+    getParentRoute: () => AuthenticatedRouteRoute,
+  } as any)
+const AuthenticatedRoutePlansPlanIdRoute =
+  AuthenticatedRoutePlansPlanIdRouteImport.update({
+    id: '/route-plans/$planId',
+    path: '/route-plans/$planId',
+    getParentRoute: () => AuthenticatedRouteRoute,
+  } as any)
 const AuthenticatedShopsIndexRoute = AuthenticatedShopsIndexRouteImport.update({
   id: '/shops/',
   path: '/shops/',
@@ -180,10 +200,13 @@ export interface FileRoutesByFullPath {
   '/salesperson-dashboard': typeof AuthenticatedSalespersonDashboardRoute
   '/settings': typeof AuthenticatedSettingsRoute
   '/sku-opportunity': typeof AuthenticatedSkuOpportunityRoute
+  '/route/$token': typeof RouteTokenRoute
   '/admin/roles': typeof AuthenticatedAdminRolesRoute
   '/admin/users': typeof AuthenticatedAdminUsersRoute
+  '/route-plans/$planId': typeof AuthenticatedRoutePlansPlanIdRoute
   '/shops/$shopId': typeof AuthenticatedShopsShopIdRoute
   '/shops/map': typeof AuthenticatedShopsMapRoute
+  '/route-plans/': typeof AuthenticatedRoutePlansIndexRoute
   '/shops/': typeof AuthenticatedShopsIndexRoute
 }
 export interface FileRoutesByTo {
@@ -204,11 +227,14 @@ export interface FileRoutesByTo {
   '/salesperson-dashboard': typeof AuthenticatedSalespersonDashboardRoute
   '/settings': typeof AuthenticatedSettingsRoute
   '/sku-opportunity': typeof AuthenticatedSkuOpportunityRoute
+  '/route/$token': typeof RouteTokenRoute
   '/': typeof AuthenticatedIndexRoute
   '/admin/roles': typeof AuthenticatedAdminRolesRoute
   '/admin/users': typeof AuthenticatedAdminUsersRoute
+  '/route-plans/$planId': typeof AuthenticatedRoutePlansPlanIdRoute
   '/shops/$shopId': typeof AuthenticatedShopsShopIdRoute
   '/shops/map': typeof AuthenticatedShopsMapRoute
+  '/route-plans': typeof AuthenticatedRoutePlansIndexRoute
   '/shops': typeof AuthenticatedShopsIndexRoute
 }
 export interface FileRoutesById {
@@ -231,11 +257,14 @@ export interface FileRoutesById {
   '/_authenticated/salesperson-dashboard': typeof AuthenticatedSalespersonDashboardRoute
   '/_authenticated/settings': typeof AuthenticatedSettingsRoute
   '/_authenticated/sku-opportunity': typeof AuthenticatedSkuOpportunityRoute
+  '/route/$token': typeof RouteTokenRoute
   '/_authenticated/': typeof AuthenticatedIndexRoute
   '/_authenticated/admin/roles': typeof AuthenticatedAdminRolesRoute
   '/_authenticated/admin/users': typeof AuthenticatedAdminUsersRoute
+  '/_authenticated/route-plans/$planId': typeof AuthenticatedRoutePlansPlanIdRoute
   '/_authenticated/shops/$shopId': typeof AuthenticatedShopsShopIdRoute
   '/_authenticated/shops/map': typeof AuthenticatedShopsMapRoute
+  '/_authenticated/route-plans/': typeof AuthenticatedRoutePlansIndexRoute
   '/_authenticated/shops/': typeof AuthenticatedShopsIndexRoute
 }
 export interface FileRouteTypes {
@@ -259,10 +288,13 @@ export interface FileRouteTypes {
     | '/salesperson-dashboard'
     | '/settings'
     | '/sku-opportunity'
+    | '/route/$token'
     | '/admin/roles'
     | '/admin/users'
+    | '/route-plans/$planId'
     | '/shops/$shopId'
     | '/shops/map'
+    | '/route-plans/'
     | '/shops/'
   fileRoutesByTo: FileRoutesByTo
   to:
@@ -283,11 +315,14 @@ export interface FileRouteTypes {
     | '/salesperson-dashboard'
     | '/settings'
     | '/sku-opportunity'
+    | '/route/$token'
     | '/'
     | '/admin/roles'
     | '/admin/users'
+    | '/route-plans/$planId'
     | '/shops/$shopId'
     | '/shops/map'
+    | '/route-plans'
     | '/shops'
   id:
     | '__root__'
@@ -309,17 +344,21 @@ export interface FileRouteTypes {
     | '/_authenticated/salesperson-dashboard'
     | '/_authenticated/settings'
     | '/_authenticated/sku-opportunity'
+    | '/route/$token'
     | '/_authenticated/'
     | '/_authenticated/admin/roles'
     | '/_authenticated/admin/users'
+    | '/_authenticated/route-plans/$planId'
     | '/_authenticated/shops/$shopId'
     | '/_authenticated/shops/map'
+    | '/_authenticated/route-plans/'
     | '/_authenticated/shops/'
   fileRoutesById: FileRoutesById
 }
 export interface RootRouteChildren {
   AuthenticatedRouteRoute: typeof AuthenticatedRouteRouteWithChildren
   AuthRoute: typeof AuthRoute
+  RouteTokenRoute: typeof RouteTokenRoute
 }
 
 declare module '@tanstack/react-router' {
@@ -457,6 +496,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof AuthenticatedSkuOpportunityRouteImport
       parentRoute: typeof AuthenticatedRouteRoute
     }
+    '/route/$token': {
+      id: '/route/$token'
+      path: '/route/$token'
+      fullPath: '/route/$token'
+      preLoaderRoute: typeof RouteTokenRouteImport
+      parentRoute: typeof rootRouteImport
+    }
     '/_authenticated/admin/roles': {
       id: '/_authenticated/admin/roles'
       path: '/admin/roles'
@@ -469,6 +515,20 @@ declare module '@tanstack/react-router' {
       path: '/admin/users'
       fullPath: '/admin/users'
       preLoaderRoute: typeof AuthenticatedAdminUsersRouteImport
+      parentRoute: typeof AuthenticatedRouteRoute
+    }
+    '/_authenticated/route-plans/': {
+      id: '/_authenticated/route-plans/'
+      path: '/route-plans'
+      fullPath: '/route-plans/'
+      preLoaderRoute: typeof AuthenticatedRoutePlansIndexRouteImport
+      parentRoute: typeof AuthenticatedRouteRoute
+    }
+    '/_authenticated/route-plans/$planId': {
+      id: '/_authenticated/route-plans/$planId'
+      path: '/route-plans/$planId'
+      fullPath: '/route-plans/$planId'
+      preLoaderRoute: typeof AuthenticatedRoutePlansPlanIdRouteImport
       parentRoute: typeof AuthenticatedRouteRoute
     }
     '/_authenticated/shops/': {
@@ -515,8 +575,10 @@ interface AuthenticatedRouteRouteChildren {
   AuthenticatedIndexRoute: typeof AuthenticatedIndexRoute
   AuthenticatedAdminRolesRoute: typeof AuthenticatedAdminRolesRoute
   AuthenticatedAdminUsersRoute: typeof AuthenticatedAdminUsersRoute
+  AuthenticatedRoutePlansPlanIdRoute: typeof AuthenticatedRoutePlansPlanIdRoute
   AuthenticatedShopsShopIdRoute: typeof AuthenticatedShopsShopIdRoute
   AuthenticatedShopsMapRoute: typeof AuthenticatedShopsMapRoute
+  AuthenticatedRoutePlansIndexRoute: typeof AuthenticatedRoutePlansIndexRoute
   AuthenticatedShopsIndexRoute: typeof AuthenticatedShopsIndexRoute
 }
 
@@ -541,8 +603,10 @@ const AuthenticatedRouteRouteChildren: AuthenticatedRouteRouteChildren = {
   AuthenticatedIndexRoute: AuthenticatedIndexRoute,
   AuthenticatedAdminRolesRoute: AuthenticatedAdminRolesRoute,
   AuthenticatedAdminUsersRoute: AuthenticatedAdminUsersRoute,
+  AuthenticatedRoutePlansPlanIdRoute: AuthenticatedRoutePlansPlanIdRoute,
   AuthenticatedShopsShopIdRoute: AuthenticatedShopsShopIdRoute,
   AuthenticatedShopsMapRoute: AuthenticatedShopsMapRoute,
+  AuthenticatedRoutePlansIndexRoute: AuthenticatedRoutePlansIndexRoute,
   AuthenticatedShopsIndexRoute: AuthenticatedShopsIndexRoute,
 }
 
@@ -552,6 +616,7 @@ const AuthenticatedRouteRouteWithChildren =
 const rootRouteChildren: RootRouteChildren = {
   AuthenticatedRouteRoute: AuthenticatedRouteRouteWithChildren,
   AuthRoute: AuthRoute,
+  RouteTokenRoute: RouteTokenRoute,
 }
 export const routeTree = rootRouteImport
   ._addFileChildren(rootRouteChildren)

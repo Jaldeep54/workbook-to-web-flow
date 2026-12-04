@@ -13,6 +13,7 @@ import * as labels from "../controllers/label.controller.js";
 import * as misc from "../controllers/misc.controller.js";
 import * as orders from "../controllers/order.controller.js";
 import * as payments from "../controllers/payment.controller.js";
+import * as routePlans from "../controllers/route-plan.controller.js";
 import * as shops from "../controllers/shop.controller.js";
 import * as team from "../controllers/team.controller.js";
 import { authorize, authorizeAny } from "../middleware/authorize.js";
@@ -33,6 +34,7 @@ import {
   directSaleUpdateSchema,
   dueDatesQuery,
   fieldShopsQuery,
+  godownSchema,
   grantAccessSchema,
   investmentSchema,
   labelOrderBulkSchema,
@@ -52,6 +54,11 @@ import {
   payoutSchema,
   productCreateSchema,
   productUpdateSchema,
+  routePlanCreateSchema,
+  routePlanListQuery,
+  routePlanUpdateSchema,
+  routeStopParams,
+  routeTokenParams,
   shopAnalysisQuery,
   shopAreaDeleteQuery,
   shopAreaSchema,
@@ -758,4 +765,74 @@ directSaleRouter.delete(
   authorize(RESOURCES.directSelling, "delete"),
   validate({ params: idParam }),
   asyncHandler(directSales.deleteDirectSale),
+);
+
+/* ------------------------------------------------------------ route plans */
+
+export const routePlanRouter = Router();
+
+routePlanRouter.get(
+  "/",
+  authorize(RESOURCES.routePlans, "view"),
+  validate({ query: routePlanListQuery }),
+  asyncHandler(routePlans.listRoutePlans),
+);
+routePlanRouter.post(
+  "/",
+  authorize(RESOURCES.routePlans, "create"),
+  validate({ body: routePlanCreateSchema }),
+  asyncHandler(routePlans.createPlan),
+);
+// Declared before "/:id" so "godown" is not read as a plan id.
+routePlanRouter.get(
+  "/godown",
+  authorize(RESOURCES.routePlans, "view"),
+  asyncHandler(routePlans.readGodown),
+);
+routePlanRouter.put(
+  "/godown",
+  authorize(RESOURCES.routePlans, "update"),
+  validate({ body: godownSchema }),
+  asyncHandler(routePlans.writeGodown),
+);
+routePlanRouter.get(
+  "/:id",
+  authorize(RESOURCES.routePlans, "view"),
+  validate({ params: idParam }),
+  asyncHandler(routePlans.getRoutePlan),
+);
+routePlanRouter.patch(
+  "/:id",
+  authorize(RESOURCES.routePlans, "update"),
+  validate({ params: idParam, body: routePlanUpdateSchema }),
+  asyncHandler(routePlans.updateRoutePlan),
+);
+routePlanRouter.delete(
+  "/:id",
+  authorize(RESOURCES.routePlans, "delete"),
+  validate({ params: idParam }),
+  asyncHandler(routePlans.deleteRoutePlan),
+);
+
+/**
+ * The driver's side. No login: the unguessable token in the URL is the
+ * credential, mounted *before* `authenticate`. It can only read one plan and
+ * mark that plan's own stops — nothing else in the system is reachable.
+ */
+export const routeLinkRouter = Router();
+
+routeLinkRouter.get(
+  "/:token",
+  validate({ params: routeTokenParams }),
+  asyncHandler(routePlans.publicGetRoute),
+);
+routeLinkRouter.post(
+  "/:token/stops/:stopId/complete",
+  validate({ params: routeStopParams }),
+  asyncHandler(routePlans.publicCompleteStop),
+);
+routeLinkRouter.post(
+  "/:token/stops/:stopId/undo",
+  validate({ params: routeStopParams }),
+  asyncHandler(routePlans.publicUndoStop),
 );

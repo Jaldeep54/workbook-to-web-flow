@@ -397,3 +397,37 @@ export const directSaleListQuery = z.object({
     (query) => !query.fromDate || !query.toDate || query.fromDate <= query.toDate,
     { message: "fromDate cannot be after toDate", path: ["fromDate"] },
   );
+
+/* ------------------------------------------------------------ route plans */
+
+const latitude = z.coerce.number().min(-90).max(90);
+const longitude = z.coerce.number().min(-180).max(180);
+
+export const godownSchema = z.object({
+  name: z.string().trim().min(1).max(120).default("Godown"),
+  latitude,
+  longitude,
+});
+
+export const routePlanCreateSchema = z.object({
+  order_ids: z.array(z.string().min(1)).min(1, "Select at least one order").max(100),
+  date: isoDate,
+  name: z.string().trim().max(160).optional(),
+  driver_name: z.string().trim().max(80).optional(),
+  driver_phone: z.string().trim().max(20).optional(),
+  /** Overrides the saved godown for this plan only. */
+  godown: godownSchema.optional(),
+});
+
+export const routePlanUpdateSchema = z.object({
+  status: z.enum(["Active", "Closed"]).optional(),
+  driver_name: z.string().trim().max(80).nullable().optional(),
+  driver_phone: z.string().trim().max(20).nullable().optional(),
+});
+
+export const routePlanListQuery = z.object({
+  date: isoDate.optional(),
+});
+
+export const routeTokenParams = z.object({ token: z.string().min(16).max(128) });
+export const routeStopParams = routeTokenParams.extend({ stopId: z.string().min(1).max(64) });

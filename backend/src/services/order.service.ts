@@ -95,7 +95,11 @@ export async function nextOrderNo(
 }
 
 /** The signed-in user behind a status change, recorded as who delivered. */
-export type Actor = { id: string; fullName: string };
+export type Actor = {
+  /** `null` for someone without an account, e.g. a driver using a shared route link. */
+  id: string | null;
+  fullName: string;
+};
 
 /**
  * Creates or refreshes the delivery + payment pair for an order and marks the

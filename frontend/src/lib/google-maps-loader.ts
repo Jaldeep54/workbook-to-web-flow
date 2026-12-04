@@ -159,3 +159,9 @@ export function loadGeocodingLibrary() {
   ensureConfigured();
   return importLibrary("geocoding");
 }
+
+/** DirectionsService / DirectionsRenderer — the road route between stops. */
+export function loadRoutesLibrary() {
+  ensureConfigured();
+  return importLibrary("routes");
+}

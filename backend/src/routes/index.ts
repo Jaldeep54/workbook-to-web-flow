@@ -21,6 +21,8 @@ import {
   orderRouter,
   paymentRouter,
   productRouter,
+  routeLinkRouter,
+  routePlanRouter,
   shopAreaRouter,
   shopRouter,
   teamRouter,
@@ -30,9 +32,10 @@ import { permissionRouter, roleRouter, userRouter } from "./rbac.routes.js";
 /**
  * The API surface.
  *
- * Only three things are reachable without a token: the health check, login,
- * and the signed image URLs (which carry their own HMAC — an `<img>` tag can't
- * send an Authorization header). Everything else sits behind `authenticate`
+ * Only four things are reachable without a token: the health check, login,
+ * the signed image URLs (which carry their own HMAC — an `<img>` tag can't
+ * send an Authorization header), and driver route links (the unguessable token
+ * in the URL is their credential and scopes them to a single route plan). Everything else sits behind `authenticate`
  * and then a per-route permission check.
  */
 const router = Router();
@@ -51,6 +54,7 @@ router.get(
 );
 
 router.use("/auth", authRoutes);
+router.use("/route-links", routeLinkRouter);
 router.get("/files/shop-images/:shopId/:filename", asyncHandler(serveShopImage));
 
 router.use(authenticate);
@@ -76,5 +80,6 @@ router.use("/import", importRouter);
 router.use("/field-ops", fieldOpsRouter);
 router.use("/team", teamRouter);
 router.use("/direct-sales", directSaleRouter);
+router.use("/route-plans", routePlanRouter);
 
 export default router;

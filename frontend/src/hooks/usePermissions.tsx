@@ -43,6 +43,7 @@ export const RESOURCES = {
   roles: "roles",
   permissions: "permissions",
   directSelling: "direct_selling",
+  routePlans: "route_plans",
 } as const;
 
 export function evaluate(

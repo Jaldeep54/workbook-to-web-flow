@@ -59,6 +59,8 @@ export async function clearDomainCollections(): Promise<void> {
     "direct_sales",
     "invoices",
     "counters",
+    "route_plans",
+    "app_settings",
   ];
   await Promise.all(
     names.map((name) => mongoose.connection.collection(name).deleteMany({}).catch(() => undefined)),

@@ -11,7 +11,16 @@ const booleanish = z
   .string()
   .transform((v) => ["1", "true", "yes", "on"].includes(v.trim().toLowerCase()));
 
-const schema = z.object({
+/**
+ * `.env` files (and the Vercel dashboard) routinely carry `NAME=` with nothing
+ * after it — most often copied from `.env.example`. That is "not set", not a
+ * value: without this a blank COOKIE_SECURE became `false` and quietly turned
+ * the refresh cookie into one browsers reject, logging everyone out on reload.
+ */
+const blankIsUnset = (inner: z.ZodTypeAny) =>
+  z.preprocess((v) => (typeof v === "string" && v.trim() === "" ? undefined : v), inner.optional());
+
+export const schema = z.object({
   NODE_ENV: z.enum(["development", "test", "production"]).default("development"),
   PORT: z.coerce.number().int().positive().default(4000),
   API_PREFIX: z.string().default("/api/v1"),
@@ -33,8 +42,14 @@ const schema = z.object({
 
   /** Comma-separated list of origins allowed to call the API with credentials. */
   CORS_ORIGINS: z.string().default("http://localhost:8080"),
-  COOKIE_DOMAIN: z.string().optional(),
-  COOKIE_SECURE: booleanish.optional(),
+  COOKIE_DOMAIN: blankIsUnset(z.string()),
+  COOKIE_SECURE: blankIsUnset(booleanish),
+  /**
+   * Overrides the refresh cookie's SameSite. Default: "none" in production (the
+   * web app and API may be on different sites) and "lax" otherwise. Set "none"
+   * when testing over HTTPS tunnels, where the app and API are different sites.
+   */
+  COOKIE_SAMESITE: blankIsUnset(z.enum(["lax", "strict", "none"])),
 
   /**
    * Where shop photos live. "disk" writes under UPLOAD_DIR; "gridfs" stores

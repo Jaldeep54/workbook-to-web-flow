@@ -178,3 +178,40 @@ describe("Authentication", () => {
     );
   });
 });
+
+describe("Refresh cookie settings (what keeps a reload signed in)", () => {
+  it("treats blank cookie env values as unset instead of false", async () => {
+    const { schema } = await import("../src/config/env.js");
+    const base = {
+      MONGODB_URI: "mongodb://x/y",
+      JWT_ACCESS_SECRET: "a".repeat(20),
+      JWT_REFRESH_SECRET: "b".repeat(20),
+    };
+    const blank = schema.parse({ ...base, COOKIE_SECURE: "", COOKIE_DOMAIN: " ", COOKIE_SAMESITE: "" });
+    expect(blank.COOKIE_SECURE).toBeUndefined();
+    expect(blank.COOKIE_DOMAIN).toBeUndefined();
+    expect(blank.COOKIE_SAMESITE).toBeUndefined();
+
+    const set = schema.parse({ ...base, COOKIE_SECURE: "true", COOKIE_SAMESITE: "none" });
+    expect(set.COOKIE_SECURE).toBe(true);
+    expect(set.COOKIE_SAMESITE).toBe("none");
+  });
+
+  it("never issues a SameSite=None cookie without Secure", async () => {
+    const { env } = await import("../src/config/env.js");
+    const { refreshCookieOptions } = await import("../src/controllers/auth.controller.js");
+    const original = { s: env.COOKIE_SAMESITE, c: env.COOKIE_SECURE };
+    try {
+      env.COOKIE_SAMESITE = "none";
+      env.COOKIE_SECURE = false; // the misconfiguration that used to log everyone out on reload
+      expect(refreshCookieOptions()).toMatchObject({ sameSite: "none", secure: true, httpOnly: true });
+
+      env.COOKIE_SAMESITE = undefined;
+      env.COOKIE_SECURE = undefined;
+      expect(refreshCookieOptions().sameSite).toBe("lax"); // test runs outside production
+    } finally {
+      env.COOKIE_SAMESITE = original.s;
+      env.COOKIE_SECURE = original.c;
+    }
+  });
+});

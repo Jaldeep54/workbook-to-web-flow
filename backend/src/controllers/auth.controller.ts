@@ -26,11 +26,17 @@ import { ok } from "../utils/api-response.js";
  */
 export const REFRESH_COOKIE = "klinzo_refresh_token";
 
-function refreshCookieOptions(): CookieOptions {
+/**
+ * The refresh cookie's attributes. Browsers refuse a `SameSite=None` cookie that
+ * isn't `Secure`, and then the session can't survive a reload — so `None`
+ * always implies `Secure`, whatever COOKIE_SECURE says.
+ */
+export function refreshCookieOptions(): CookieOptions {
+  const sameSite = env.COOKIE_SAMESITE ?? (isProduction ? "none" : "lax");
   return {
     httpOnly: true,
-    secure: env.COOKIE_SECURE ?? isProduction,
-    sameSite: isProduction ? "none" : "lax",
+    secure: sameSite === "none" ? true : (env.COOKIE_SECURE ?? isProduction),
+    sameSite,
     domain: env.COOKIE_DOMAIN,
     path: `${env.API_PREFIX}/auth`,
     maxAge: refreshCookieMaxAge(),

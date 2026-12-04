@@ -12,6 +12,8 @@ export const shopBodySchema = z.object({
   shop_name: z.string().trim().min(1, "Shop name is required").max(200),
   label_name: z.string().trim().max(200).nullish(),
   bill_name: z.string().trim().max(200).nullish(),
+  /** Sold under the Pahel brand — the API forces the label name to "Pahel". */
+  is_pahel: z.boolean().default(false),
   design_type: z.coerce.number().int().min(1).max(99).default(1),
   /** Required: every area filter in the app depends on it. */
   area_id: idString.refine((v) => v.length > 0, "Shop area is required"),
@@ -89,6 +91,7 @@ export const labelProductCreateSchema = z.object({
   labels_per_sheet: z.coerce.number().positive("Labels per sheet must be greater than zero"),
   sheet_cost: z.coerce.number().min(0),
   low_stock_threshold: z.coerce.number().int().min(0).default(15),
+  pahel_low_stock_threshold: z.coerce.number().int().min(0).default(0),
 });
 
 export const labelProductUpdateSchema = z
@@ -100,6 +103,7 @@ export const labelProductUpdateSchema = z
     labels_per_sheet: z.coerce.number().positive().optional(),
     sheet_cost: z.coerce.number().min(0).optional(),
     low_stock_threshold: z.coerce.number().int().min(0).optional(),
+    pahel_low_stock_threshold: z.coerce.number().int().min(0).optional(),
   })
   .refine((body) => Object.keys(body).length > 0, "Provide at least one field to update");
 
@@ -431,3 +435,11 @@ export const routePlanListQuery = z.object({
 
 export const routeTokenParams = z.object({ token: z.string().min(16).max(128) });
 export const routeStopParams = routeTokenParams.extend({ stopId: z.string().min(1).max(64) });
+
+export const pahelReceiptSchema = z.object({
+  received_date: isoDate,
+  notes: z.string().trim().max(300).nullish(),
+  lines: z
+    .array(z.object({ label_product_id: idString, sheets: z.coerce.number().min(0) }))
+    .min(1, "Enter sheets for at least one label"),
+});

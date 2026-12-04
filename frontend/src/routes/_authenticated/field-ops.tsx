@@ -626,7 +626,6 @@ function CollectionsSection({ shops }: { shops: FieldShop[] }) {
                     step="0.01"
                     value={changeMoney}
                     onChange={(e) => setChangeMoney(e.target.value)}
-                    placeholder="0"
                   />
                 </div>
               </div>
@@ -680,7 +679,6 @@ function CollectionsSection({ shops }: { shops: FieldShop[] }) {
                             }))
                           }
                           aria-label={`Money added to order ${delivery.order_no ?? ""}`}
-                          placeholder="0.00"
                         />
                       </div>
                     </div>

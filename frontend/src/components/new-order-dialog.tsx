@@ -163,6 +163,7 @@ export function NewOrderDialog({
         "delivery_sheet",
         "dashboard_summary",
         "label_stock",
+        "pahel_stock",
         "label_stock_summary",
         "available_months",
         "order_qty_by_product",

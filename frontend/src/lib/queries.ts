@@ -109,6 +109,11 @@ export const labelStockQuery = queryOptions({
   queryFn: () => labelStockApi.stock(),
 });
 
+export const pahelStockQuery = queryOptions({
+  queryKey: ["pahel_stock"],
+  queryFn: () => labelStockApi.pahel(),
+});
+
 export const labelStockSummaryQuery = queryOptions({
   queryKey: ["label_stock_summary"],
   queryFn: () => labelStockApi.summary(),

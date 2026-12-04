@@ -68,6 +68,10 @@ export function LabelOrderDialog({
 
   const { data: labelProducts = [] } = useQuery(labelProductsQuery);
   const { data: shops = [] } = useQuery(shopsQuery);
+  const pahelShopIds = useMemo(
+    () => new Set(shops.filter((s) => s.is_pahel).map((s) => s.id)),
+    [shops],
+  );
   const { data: stockRows = [] } = useQuery({ ...labelStockQuery, enabled: open });
   const { data: suggestions = [] } = useQuery({ ...labelOrderSuggestionsQuery, enabled: open });
 
@@ -206,6 +210,8 @@ export function LabelOrderDialog({
                 value={shopId}
                 onChange={setShopId}
                 areaId={areaFilter !== "all" ? areaFilter : null}
+                // Pahel shops draw on the shared Pahel stock, not labels of their own.
+                excludeShopIds={pahelShopIds}
               />
             </div>
           </div>
@@ -278,7 +284,7 @@ export function LabelOrderDialog({
                   type="number"
                   min={0}
                   className={cn("num", refillIds.has(lp.id) && "border-destructive/60")}
-                  value={sheets[lp.id] ?? ""}
+                  value={sheets[lp.id] || ""}
                   onChange={(e) =>
                     setSheets({
                       ...sheets,

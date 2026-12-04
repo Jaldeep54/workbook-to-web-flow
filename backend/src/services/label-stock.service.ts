@@ -1,5 +1,6 @@
 import { LabelProduct } from "../models/catalogue.model.js";
 import { LabelOrder, Order } from "../models/order.model.js";
+import { PahelReceipt } from "../models/pahel.model.js";
 import { Shop, ShopProduct } from "../models/shop.model.js";
 import { addMonths, currentMonth, round2 } from "../utils/date.js";
 
@@ -65,7 +66,10 @@ async function usedQuantities(monthFilter?: { $gte: string; $lte: string }): Pro
 
 export async function labelStock(): Promise<LabelStockRow[]> {
   const [shops, labelProducts, shopProducts, received, used] = await Promise.all([
-    Shop.find({ is_active: true }, { shop_name: 1, code: 1, design_type: 1 })
+    Shop.find(
+      { is_active: true, is_pahel: { $ne: true } },
+      { shop_name: 1, code: 1, design_type: 1 },
+    )
       .sort({ shop_name: 1 })
       .lean(),
     LabelProduct.find().sort({ sort_order: 1 }).lean(),
@@ -198,7 +202,8 @@ export async function labelOrderSuggestions(historyMonths = 3): Promise<LabelOrd
   const windowFilter = { $gte: addMonths(thisMonth, -(months - 1)), $lte: thisMonth };
 
   const [shops, labelProducts, shopProducts, stockRows, usage] = await Promise.all([
-    Shop.find({ is_active: true }, { shop_name: 1, code: 1 }).lean(),
+    // Pahel shops draw on the shared Pahel stock, which is never auto-suggested.
+    Shop.find({ is_active: true, is_pahel: { $ne: true } }, { shop_name: 1, code: 1 }).lean(),
     LabelProduct.find().sort({ sort_order: 1 }).lean(),
     ShopProduct.find({}, { shop_id: 1, product_id: 1 }).lean(),
     labelStock(),
@@ -270,4 +275,66 @@ export async function labelOrderSuggestions(historyMonths = 3): Promise<LabelOrd
       a.shop_name.localeCompare(b.shop_name) ||
       a.label_product_sort_order - b.label_product_sort_order,
   );
+}
+
+/**
+ * Pahel label stock — one shared pool per label, managed separately from the
+ * per-shop stock above and deliberately without predictions or reorder advice.
+ *
+ *   stock = Σ Pahel labels received − Σ quantities ordered by Pahel shops
+ *
+ * Orders reduce it automatically because "used" is read straight from those
+ * shops' orders, exactly as per-shop stock is. The alert level
+ * (`pahel_low_stock_threshold`, set under Rates & settings) is the only
+ * indicator; 0 means no alert.
+ */
+export type PahelStockRow = {
+  label_product_id: string;
+  label_product_name: string;
+  label_product_short_name: string;
+  sort_order: number;
+  received: number;
+  used: number;
+  stock: number;
+  pahel_low_stock_threshold: number;
+  is_low: boolean;
+};
+
+export async function pahelStock(): Promise<PahelStockRow[]> {
+  const [labelProducts, pahelShops, receipts] = await Promise.all([
+    LabelProduct.find().sort({ sort_order: 1 }).lean(),
+    Shop.find({ is_pahel: true }, { _id: 1 }).lean(),
+    PahelReceipt.aggregate<{ _id: string; total: number }>([
+      { $unwind: "$lines" },
+      { $group: { _id: "$lines.label_product_id", total: { $sum: "$lines.products" } } },
+    ]),
+  ]);
+
+  const received = new Map(receipts.map((r) => [r._id, r.total]));
+  const usedRows = pahelShops.length
+    ? await Order.aggregate<{ _id: string; total: number }>([
+        { $match: { shop_id: { $in: pahelShops.map((s) => s._id) } } },
+        { $unwind: "$order_lines" },
+        { $group: { _id: "$order_lines.product_id", total: { $sum: "$order_lines.qty" } } },
+      ])
+    : [];
+  const used = new Map(usedRows.map((r) => [r._id, r.total]));
+
+  return labelProducts.map((lp) => {
+    const inQty = received.get(lp._id) ?? 0;
+    const outQty = used.get(lp.product_id) ?? 0;
+    const stock = round2(inQty - outQty);
+    const threshold = lp.pahel_low_stock_threshold ?? 0;
+    return {
+      label_product_id: lp._id,
+      label_product_name: lp.name,
+      label_product_short_name: lp.short_name,
+      sort_order: lp.sort_order,
+      received: round2(inQty),
+      used: round2(outQty),
+      stock,
+      pahel_low_stock_threshold: threshold,
+      is_low: threshold > 0 && stock < threshold,
+    };
+  });
 }

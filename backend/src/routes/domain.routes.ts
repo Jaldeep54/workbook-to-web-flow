@@ -51,6 +51,7 @@ import {
   orderUpdateSchema,
   paymentListQuery,
   paymentUpdateSchema,
+  pahelReceiptSchema,
   payoutSchema,
   productCreateSchema,
   productUpdateSchema,
@@ -485,6 +486,23 @@ labelStockRouter.get(
   "/stock-summary",
   authorize(RESOURCES.labelStock, "view"),
   asyncHandler(labels.getLabelStockSummary),
+);
+labelStockRouter.get(
+  "/pahel",
+  authorize(RESOURCES.labelStock, "view"),
+  asyncHandler(labels.getPahelStock),
+);
+labelStockRouter.post(
+  "/pahel/receipts",
+  authorize(RESOURCES.labelOrders, "create"),
+  validate({ body: pahelReceiptSchema }),
+  asyncHandler(labels.createPahelReceipt),
+);
+labelStockRouter.delete(
+  "/pahel/receipts/:id",
+  authorize(RESOURCES.labelOrders, "delete"),
+  validate({ params: idParam }),
+  asyncHandler(labels.deletePahelReceipt),
 );
 labelStockRouter.get(
   "/suggestions",

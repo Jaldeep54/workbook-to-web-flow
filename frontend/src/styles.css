@@ -188,3 +188,18 @@
 @utility num {
   font-variant-numeric: tabular-nums;
 }
+
+/*
+ * Number fields are typed into, never nudged: no increment/decrement arrows,
+ * on any page. (Scrolling over a focused number field is also ignored — see
+ * components/ui/input.tsx — so a stray wheel can't change a quantity.)
+ */
+input[type="number"] {
+  -moz-appearance: textfield;
+  appearance: textfield;
+}
+input[type="number"]::-webkit-outer-spin-button,
+input[type="number"]::-webkit-inner-spin-button {
+  -webkit-appearance: none;
+  margin: 0;
+}

@@ -41,6 +41,11 @@ export interface IShop {
   folder_name: string | null;
   shop_name: string;
   label_name: string | null;
+  /**
+   * Sold under the Pahel brand. Such a shop's label name is always "Pahel" and
+   * its orders draw down the shared Pahel label stock instead of a per-shop one.
+   */
+  is_pahel: boolean;
   /** Name printed on invoices/challans; falls back to shop_name when unset. */
   bill_name: string | null;
   design_type: number;
@@ -84,6 +89,7 @@ const shopSchema = new Schema<IShop>(
     folder_name: { type: String, default: null, trim: true },
     shop_name: { type: String, required: true, trim: true, maxlength: 200 },
     label_name: { type: String, default: null, trim: true },
+    is_pahel: { type: Boolean, default: false },
     bill_name: { type: String, default: null, trim: true },
     design_type: { type: Number, default: 1, min: 1 },
     area_id: { type: String, ref: "ShopArea", default: null },
@@ -102,6 +108,14 @@ const shopSchema = new Schema<IShop>(
   },
   schemaOptions(),
 );
+
+/** The label name of a Pahel shop is not a choice. */
+export const PAHEL_LABEL_NAME = "Pahel";
+
+shopSchema.pre("validate", function applyPahelLabel(next) {
+  if (this.is_pahel) this.label_name = PAHEL_LABEL_NAME;
+  next();
+});
 
 shopSchema.index({ is_active: 1, shop_name: 1 });
 shopSchema.index({ area_id: 1 });

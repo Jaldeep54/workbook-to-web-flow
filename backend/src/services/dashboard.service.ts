@@ -346,7 +346,9 @@ export type SkuOpportunityRow = {
  */
 export async function skuOpportunity(): Promise<SkuOpportunityRow[]> {
   const [shops, products, links, salesRows] = await Promise.all([
-    Shop.find().sort({ shop_name: 1 }).lean(),
+    // Deactivated shops (often old copies of a shop under the same name) are not
+    // cross-sell targets, and listing them showed every renamed shop twice.
+    Shop.find({ is_active: true }).sort({ shop_name: 1 }).lean(),
     Product.find().sort({ sort_order: 1 }).lean(),
     ShopProduct.find({}, { shop_id: 1, product_id: 1 }).lean(),
     Delivery.aggregate<{ _id: string; total: number; months: string[] }>([

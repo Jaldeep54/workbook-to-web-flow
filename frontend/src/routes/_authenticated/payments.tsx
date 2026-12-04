@@ -1,6 +1,6 @@
 import { createFileRoute } from "@tanstack/react-router";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { ArrowDown, ArrowUp, ArrowUpDown, CheckCircle2, Download, Wallet } from "lucide-react";
 import { toast } from "sonner";
 
@@ -41,7 +41,7 @@ import {
 } from "@/services/klinzo.service";
 import { shopsQuery } from "@/lib/queries";
 import { paymentCollectorsQuery, paymentsQuery, type PaymentRecord } from "@/lib/records";
-import { currentFinancialYear, currentMonth, monthLabel } from "@/lib/domain";
+import { ALL_MONTHS, currentFinancialYear, currentMonth, monthLabel } from "@/lib/domain";
 import { dateLabel, inr, num, todayISO } from "@/lib/format";
 import { downloadCsv } from "@/lib/export";
 import { cn } from "@/lib/utils";
@@ -71,18 +71,22 @@ const STATUS_FILTERS = [
  */
 const STATUS_RANK: Record<string, number> = { Pending: 0, Partial: 1, Received: 2 };
 
-/** What a row's controls need, whichever of the two layouts is rendering it. */
+/** What a row needs, whichever of the two layouts is rendering it. */
 type RowProps = {
   payment: PaymentRecord;
   canUpdate: boolean;
-  pending: boolean;
-  onReceived: (payment: PaymentRecord, raw: string) => void;
-  onMoneyChange: (payment: PaymentRecord, raw: string) => void;
-  onSettle: (payment: PaymentRecord) => void;
-  onCollector: (payment: PaymentRecord, userId: string | null) => void;
-  onCollectedDate: (payment: PaymentRecord, date: string | null) => void;
-  onExpectedDate: (payment: PaymentRecord, date: string | null) => void;
+  /** True while *this* row's entry is being submitted. */
+  saving: boolean;
+  onSave: (payment: PaymentRecord, patch: PaymentPatch) => Promise<boolean>;
   collectors: PaymentCollector[];
+};
+
+type PaymentPatch = {
+  amount_received?: number;
+  collected_by_user_id?: string | null;
+  collected_date?: string | null;
+  expected_collection_date?: string | null;
+  money_change_applied?: number;
 };
 
 /**
@@ -222,46 +226,18 @@ export function PaymentsPage({
     onError: (e: Error) => toast.error(e.message),
   });
 
-  /** Commits a typed-in received amount, ignoring anything that isn't a change. */
-  const commitReceived = (payment: PaymentRecord, raw: string) => {
-    const value = raw.trim() === "" ? 0 : Number(raw);
-    if (!Number.isFinite(value) || value < 0) {
-      toast.error("Enter the amount received as a number");
-      return;
-    }
-    if (value === Number(payment.amount_received)) return;
-    update.mutate({ id: payment.id, patch: { amount_received: value } });
-  };
-
-  /**
-   * Money Change is the extra cash paid beyond the bill (bill 570, received
-   * 590 → 20). Typing it in records that the full bill plus this much arrived;
-   * the API sets Received to match.
-   */
-  const commitMoneyChange = (payment: PaymentRecord, raw: string) => {
-    const value = raw.trim() === "" ? 0 : Number(raw);
-    if (!Number.isFinite(value) || value < 0) {
-      toast.error("Enter the Money Change as a number");
-      return;
-    }
-    if (value === Number(payment.money_change_applied ?? 0)) return;
-    update.mutate({ id: payment.id, patch: { money_change_applied: value } });
-  };
-
   const rowProps = {
     canUpdate,
-    pending: update.isPending,
     collectors,
-    onReceived: commitReceived,
-    onMoneyChange: commitMoneyChange,
-    onSettle: (payment: PaymentRecord) =>
-      update.mutate({ id: payment.id, patch: { amount_received: payment.amount } }),
-    onCollector: (payment: PaymentRecord, userId: string | null) =>
-      update.mutate({ id: payment.id, patch: { collected_by_user_id: userId } }),
-    onCollectedDate: (payment: PaymentRecord, date: string | null) =>
-      update.mutate({ id: payment.id, patch: { collected_date: date } }),
-    onExpectedDate: (payment: PaymentRecord, date: string | null) =>
-      update.mutate({ id: payment.id, patch: { expected_collection_date: date } }),
+    onSave: async (payment: PaymentRecord, patch: PaymentPatch) => {
+      try {
+        await update.mutateAsync({ id: payment.id, patch });
+        return true;
+      } catch {
+        return false; // the mutation's onError has already shown the reason
+      }
+    },
+    savingId: update.isPending ? update.variables?.id : undefined,
   };
 
   const emptyMessage =
@@ -284,7 +260,7 @@ export function PaymentsPage({
               }}
               dates={allPayments.map((p) => p.payment_date)}
             />
-            <MonthPicker value={month} onChange={setMonth} financialYear={fy} />
+            <MonthPicker value={month} onChange={setMonth} financialYear={fy} allowAll />
             <ShopAreaFilter
               value={areaFilter}
               onChange={(area) => {
@@ -341,7 +317,7 @@ export function PaymentsPage({
 
       <div className="mb-6 grid grid-cols-2 gap-3 sm:gap-4 xl:grid-cols-4">
         <StatCard
-          label="Billed this month"
+          label={month === ALL_MONTHS ? "Total billed" : "Billed this month"}
           value={inr(totals.billed)}
           sub={`across ${num(scoped.length)} delivered orders`}
           icon={Wallet}
@@ -358,7 +334,7 @@ export function PaymentsPage({
           sub={
             totals.outstanding > 0
               ? `${num(totals.owingCount)} shop${totals.owingCount === 1 ? "" : "s"} still owe money`
-              : "Every bill this month is settled"
+              : month === ALL_MONTHS ? "Every bill is settled" : "Every bill this month is settled"
           }
           tone={totals.outstanding > 0 ? "negative" : "positive"}
         />
@@ -437,64 +413,33 @@ export function PaymentsPage({
                 <TableHead>Collected by</TableHead>
                 <TableHead className="whitespace-nowrap">Date of collection</TableHead>
                 <TableHead className="whitespace-nowrap">Expected collection date</TableHead>
+                <TableHead className="text-right">Entry</TableHead>
               </TableRow>
             </TableHeader>
             <TableBody>
               {isLoading && (
                 <TableRow>
-                  <TableCell colSpan={11} className="py-10 text-center text-muted-foreground">
+                  <TableCell colSpan={12} className="py-10 text-center text-muted-foreground">
                     Loading payments…
                   </TableCell>
                 </TableRow>
               )}
               {!isLoading && filtered.length === 0 && (
                 <TableRow>
-                  <TableCell colSpan={10} className="py-12 text-center text-muted-foreground">
+                  <TableCell colSpan={12} className="py-12 text-center text-muted-foreground">
                     {emptyMessage}
                   </TableCell>
                 </TableRow>
               )}
               {pagination.pageRows.map((p) => (
-                <TableRow
+                <PaymentTableRow
                   key={p.id}
-                  className={p.status === "Received" ? "bg-success/5" : undefined}
-                >
-                  <TableCell className="whitespace-nowrap">{dateLabel(p.payment_date)}</TableCell>
-                  <TableCell className="font-medium">
-                    {p.shops?.shop_name ?? "—"}
-                    {p.shops?.label_name && (
-                      <p className="text-xs text-muted-foreground">{p.shops.label_name}</p>
-                    )}
-                  </TableCell>
-                  <TableCell className="num text-right">{p.orders?.order_no ?? "—"}</TableCell>
-                  <TableCell className="num text-right font-semibold">{inr(p.amount)}</TableCell>
-                  <TableCell>
-                    <ReceivedControl payment={p} {...rowProps} className="justify-end" />
-                  </TableCell>
-                  <TableCell>
-                    <MoneyChangeControl payment={p} {...rowProps} />
-                  </TableCell>
-                  <TableCell
-                    className={cn(
-                      "num text-right font-semibold",
-                      p.balance > 0 ? "text-destructive" : "text-success",
-                    )}
-                  >
-                    {p.balance > 0 ? inr(p.balance) : "—"}
-                  </TableCell>
-                  <TableCell>
-                    <PaymentStatusBadge payment={p} />
-                  </TableCell>
-                  <TableCell>
-                    <CollectorControl payment={p} {...rowProps} className="w-[160px]" />
-                  </TableCell>
-                  <TableCell>
-                    <CollectedDateControl payment={p} {...rowProps} className="w-[150px]" />
-                  </TableCell>
-                  <TableCell>
-                    <ExpectedDateControl payment={p} {...rowProps} className="w-[150px]" />
-                  </TableCell>
-                </TableRow>
+                  payment={p}
+                  canUpdate={rowProps.canUpdate}
+                  collectors={rowProps.collectors}
+                  onSave={rowProps.onSave}
+                  saving={rowProps.savingId === p.id}
+                />
               ))}
             </TableBody>
           </Table>
@@ -506,55 +451,14 @@ export function PaymentsPage({
             <p className="p-6 text-center text-sm text-muted-foreground">{emptyMessage}</p>
           )}
           {pagination.pageRows.map((p) => (
-            <RecordCard
+            <PaymentCardItem
               key={p.id}
-              className={p.status === "Received" ? "bg-success/5" : undefined}
-              title={p.shops?.shop_name ?? "—"}
-              subtitle={
-                <>
-                  {p.shops?.label_name && <span>{p.shops.label_name} · </span>}
-                  Order {p.orders?.order_no ?? "—"} · {dateLabel(p.payment_date)}
-                </>
-              }
-              badge={<PaymentStatusBadge payment={p} />}
-            >
-              <RecordField label="Bill amount">
-                <span className="num font-semibold">{inr(p.amount)}</span>
-              </RecordField>
-              <RecordField label="Balance">
-                <span
-                  className={cn(
-                    "num font-semibold",
-                    p.balance > 0 ? "text-destructive" : "text-success",
-                  )}
-                >
-                  {p.balance > 0 ? inr(p.balance) : "Settled"}
-                </span>
-              </RecordField>
-              <RecordField label="Received">
-                <ReceivedControl payment={p} {...rowProps} className="justify-end" />
-              </RecordField>
-              <RecordField label="Money Change">
-                <MoneyChangeControl payment={p} {...rowProps} />
-              </RecordField>
-              <RecordField label="Collected by" align="stretch">
-                <CollectorControl payment={p} {...rowProps} className="w-full sm:max-w-[260px]" />
-              </RecordField>
-              <RecordField label="Date of collection" align="stretch">
-                <CollectedDateControl
-                  payment={p}
-                  {...rowProps}
-                  className="w-full sm:max-w-[260px]"
-                />
-              </RecordField>
-              <RecordField label="Expected collection date" align="stretch">
-                <ExpectedDateControl
-                  payment={p}
-                  {...rowProps}
-                  className="w-full sm:max-w-[260px]"
-                />
-              </RecordField>
-            </RecordCard>
+              payment={p}
+              canUpdate={rowProps.canUpdate}
+              collectors={rowProps.collectors}
+              onSave={rowProps.onSave}
+              saving={rowProps.savingId === p.id}
+            />
           ))}
         </RecordCards>
 
@@ -564,48 +468,144 @@ export function PaymentsPage({
   );
 }
 
+/** The editable parts of one payment, held as text until the entry is submitted. */
+type Draft = {
+  received: string;
+  moneyChange: string;
+  collectorId: string | null;
+  collectedDate: string;
+  expectedDate: string;
+};
+
+const asText = (n: number | null | undefined) => (Number(n) ? String(Number(n)) : "");
+
+const draftFrom = (p: PaymentRecord): Draft => ({
+  received: asText(p.amount_received),
+  moneyChange: asText(p.money_change_applied),
+  collectorId: p.collected_by_user_id ?? null,
+  collectedDate: p.collected_date ?? "",
+  expectedDate: p.expected_collection_date ?? "",
+});
+
 /**
- * What the shop handed over, plus the shortcut for the common case of the
- * whole bill arriving at once.
+ * One payment entry is filled in completely — received, money change, who
+ * collected, the dates — and only then submitted with Save. Nothing is sent as
+ * each field is touched, so a collector works through a row once instead of
+ * waiting on the server after every step.
  */
+function usePaymentDraft({ payment, canUpdate, onSave }: RowProps) {
+  const initial = useMemo(
+    () => draftFrom(payment),
+    // The stored values, not the object identity, decide when to start over.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [
+      payment.id,
+      payment.amount_received,
+      payment.money_change_applied,
+      payment.collected_by_user_id,
+      payment.collected_date,
+      payment.expected_collection_date,
+    ],
+  );
+  const [draft, setDraft] = useState<Draft>(initial);
+  useEffect(() => setDraft(initial), [initial]);
+
+  const set = (patch: Partial<Draft>) => setDraft((d) => ({ ...d, ...patch }));
+  const num = (text: string) => (text.trim() === "" ? 0 : Number(text));
+  const receivedChanged = num(draft.received) !== num(initial.received);
+  const moneyChangeChanged = num(draft.moneyChange) !== num(initial.moneyChange);
+  const dirty =
+    receivedChanged ||
+    moneyChangeChanged ||
+    draft.collectorId !== initial.collectorId ||
+    draft.collectedDate !== initial.collectedDate ||
+    draft.expectedDate !== initial.expectedDate;
+
+  const save = async () => {
+    if (!canUpdate || !dirty) return;
+    const received = num(draft.received);
+    const change = num(draft.moneyChange);
+    if (!Number.isFinite(received) || received < 0) {
+      toast.error("Enter the amount received as a number");
+      return;
+    }
+    if (!Number.isFinite(change) || change < 0) {
+      toast.error("Enter the Money Change as a number");
+      return;
+    }
+
+    const patch: PaymentPatch = {};
+    // Money Change means "the whole bill plus this much arrived", so on its own
+    // it sets Received too; a typed Received amount otherwise wins and the
+    // Money Change is worked out from it.
+    if (moneyChangeChanged && !receivedChanged) patch.money_change_applied = change;
+    else if (receivedChanged) patch.amount_received = received;
+    if (draft.collectorId !== initial.collectorId) patch.collected_by_user_id = draft.collectorId;
+    if (draft.collectedDate !== initial.collectedDate) {
+      patch.collected_date = draft.collectedDate || null;
+    }
+    if (draft.expectedDate !== initial.expectedDate) {
+      patch.expected_collection_date = draft.expectedDate || null;
+    }
+    await onSave(payment, patch);
+  };
+
+  return { draft, set, dirty, save, reset: () => setDraft(initial) };
+}
+
+type DraftApi = ReturnType<typeof usePaymentDraft>;
+
+function numberBox(
+  props: RowProps,
+  api: DraftApi,
+  field: "received" | "moneyChange",
+  label: string,
+  title?: string,
+) {
+  return (
+    <Input
+      type="number"
+      min={0}
+      step="0.01"
+      inputMode="decimal"
+      value={api.draft[field]}
+      readOnly={!props.canUpdate}
+      disabled={props.saving}
+      aria-label={label}
+      title={title}
+      className="num h-9 w-[110px] text-right sm:h-8"
+      onChange={(e) => api.set({ [field]: e.target.value })}
+      onKeyDown={(e) => {
+        if (e.key === "Enter") void api.save();
+      }}
+    />
+  );
+}
+
+/** What the shop handed over, plus the shortcut for the whole bill arriving at once. */
 function ReceivedControl({
-  payment,
-  canUpdate,
-  pending,
-  onReceived,
-  onSettle,
+  props,
+  api,
   className,
-}: RowProps & { className?: string }) {
-  const settled = payment.status === "Received";
+}: {
+  props: RowProps;
+  api: DraftApi;
+  className?: string;
+}) {
+  const { payment, canUpdate, saving } = props;
+  const settledInDraft = Number(api.draft.received) >= Number(payment.amount);
   return (
     <div className={cn("flex items-center gap-1.5", className)}>
-      <Input
-        // Re-mounted whenever the stored figure changes, so the box always
-        // shows what the server actually holds.
-        key={`${payment.id}-${payment.amount_received}`}
-        type="number"
-        min={0}
-        step="0.01"
-        inputMode="decimal"
-        defaultValue={payment.amount_received || ""}
-        placeholder="0"
-        readOnly={!canUpdate}
-        aria-label={`Amount received from ${payment.shops?.shop_name ?? "shop"}`}
-        className="num h-9 w-[110px] text-right sm:h-8"
-        onBlur={(e) => canUpdate && onReceived(payment, e.target.value)}
-        onKeyDown={(e) => {
-          if (e.key === "Enter") e.currentTarget.blur();
-        }}
-      />
-      {canUpdate && !settled && (
+      {numberBox(props, api, "received", `Amount received from ${payment.shops?.shop_name ?? "shop"}`)}
+      {canUpdate && !settledInDraft && (
         <Button
           variant="ghost"
           size="icon"
           className="size-9 shrink-0 text-muted-foreground hover:text-success sm:size-8"
-          aria-label={`Mark ${payment.shops?.shop_name ?? "this bill"} paid in full`}
-          title="Paid in full"
-          disabled={pending}
-          onClick={() => onSettle(payment)}
+          aria-label={`Fill ${payment.shops?.shop_name ?? "this bill"} as paid in full`}
+          title="Fill in the full bill amount"
+          disabled={saving}
+          onClick={() => api.set({ received: String(payment.amount), moneyChange: "" })}
         >
           <CheckCircle2 className="size-4" />
         </Button>
@@ -614,53 +614,40 @@ function ReceivedControl({
   );
 }
 
-function MoneyChangeControl({
-  payment,
-  canUpdate,
-  pending,
-  onMoneyChange,
-}: RowProps) {
-  return (
-    <Input
-      key={`${payment.id}-${payment.money_change_applied ?? 0}`}
-      type="number"
-      min={0}
-      step="0.01"
-      inputMode="decimal"
-      defaultValue={payment.money_change_applied || ""}
-      placeholder="0"
-      readOnly={!canUpdate}
-      disabled={pending}
-      aria-label={`Money Change (extra paid) on ${payment.shops?.shop_name ?? "shop"} bill`}
-      className="num h-9 w-[110px] text-right sm:h-8"
-      title="Extra cash paid beyond the bill"
-      onBlur={(event) => canUpdate && onMoneyChange(payment, event.target.value)}
-      onKeyDown={(event) => {
-        if (event.key === "Enter") event.currentTarget.blur();
-      }}
-    />
+function MoneyChangeControl({ props, api }: { props: RowProps; api: DraftApi }) {
+  return numberBox(
+    props,
+    api,
+    "moneyChange",
+    `Money Change (extra paid) on ${props.payment.shops?.shop_name ?? "shop"} bill`,
+    "Extra cash paid beyond the bill",
   );
 }
 
 function CollectorControl({
-  payment,
-  canUpdate,
-  collectors,
-  onCollector,
+  props,
+  api,
   className,
-}: RowProps & { className?: string }) {
+}: {
+  props: RowProps;
+  api: DraftApi;
+  className?: string;
+}) {
+  const { payment, canUpdate, collectors, saving } = props;
+  const chosen = collectors.find((c) => c.id === api.draft.collectorId);
+  // A collector whose account has gone still reads correctly on a historical row.
+  const shownName =
+    api.draft.collectorId === (payment.collected_by_user_id ?? null)
+      ? (payment.collected_by ?? chosen?.full_name ?? "Nobody yet")
+      : (chosen?.full_name ?? "Nobody yet");
   return (
     <Select
-      value={payment.collected_by_user_id ?? NO_COLLECTOR}
-      disabled={!canUpdate}
-      onValueChange={(value) => onCollector(payment, value === NO_COLLECTOR ? null : value)}
+      value={api.draft.collectorId ?? NO_COLLECTOR}
+      disabled={!canUpdate || saving}
+      onValueChange={(value) => api.set({ collectorId: value === NO_COLLECTOR ? null : value })}
     >
       <SelectTrigger className={className} aria-label="Collected by">
-        {/* The stored name, not the account, is what a historical row is really
-            about — so a collector whose account has gone still reads correctly. */}
-        <SelectValue placeholder={payment.collected_by ?? "Nobody yet"}>
-          {payment.collected_by ?? "Nobody yet"}
-        </SelectValue>
+        <SelectValue placeholder="Nobody yet">{shownName}</SelectValue>
       </SelectTrigger>
       <SelectContent>
         <SelectItem value={NO_COLLECTOR}>Nobody yet</SelectItem>
@@ -678,23 +665,23 @@ function CollectorControl({
 }
 
 function CollectedDateControl({
-  payment,
-  canUpdate,
-  onCollectedDate,
+  props,
+  api,
   className,
-}: RowProps & { className?: string }) {
+}: {
+  props: RowProps;
+  api: DraftApi;
+  className?: string;
+}) {
   return (
     <Input
       type="date"
-      key={`${payment.id}-${payment.collected_date ?? ""}`}
-      defaultValue={payment.collected_date ?? ""}
-      readOnly={!canUpdate}
+      value={api.draft.collectedDate}
+      readOnly={!props.canUpdate}
+      disabled={props.saving}
       aria-label="Date of collection"
       className={className}
-      onBlur={(e) => {
-        const value = e.target.value;
-        if (value !== (payment.collected_date ?? "")) onCollectedDate(payment, value || null);
-      }}
+      onChange={(e) => api.set({ collectedDate: e.target.value })}
     />
   );
 }
@@ -705,27 +692,157 @@ function CollectedDateControl({
  * are what a collector plans the day's round from.
  */
 function ExpectedDateControl({
-  payment,
-  canUpdate,
-  onExpectedDate,
+  props,
+  api,
   className,
-}: RowProps & { className?: string }) {
-  const expected = payment.expected_collection_date ?? "";
-  const overdue = !!expected && payment.status !== "Received" && expected < todayISO();
+}: {
+  props: RowProps;
+  api: DraftApi;
+  className?: string;
+}) {
+  const expected = api.draft.expectedDate;
+  const overdue = !!expected && props.payment.status !== "Received" && expected < todayISO();
   return (
     <Input
       type="date"
-      key={`${payment.id}-${expected}`}
-      defaultValue={expected}
-      readOnly={!canUpdate}
+      value={expected}
+      readOnly={!props.canUpdate}
+      disabled={props.saving}
       aria-label="Expected collection date"
       title={overdue ? "The promised date has passed" : undefined}
       className={cn(className, overdue && "border-destructive text-destructive")}
-      onBlur={(e) => {
-        const value = e.target.value;
-        if (value !== expected) onExpectedDate(payment, value || null);
-      }}
+      onChange={(e) => api.set({ expectedDate: e.target.value })}
     />
+  );
+}
+
+/** Submits the whole entry at once; lit up only while there is something to submit. */
+function SaveEntry({
+  props,
+  api,
+  className,
+}: {
+  props: RowProps;
+  api: DraftApi;
+  className?: string;
+}) {
+  if (!props.canUpdate) return null;
+  return (
+    <div className={cn("flex items-center justify-end gap-1.5", className)}>
+      {api.dirty && !props.saving && (
+        <Button variant="ghost" size="sm" onClick={api.reset}>
+          Cancel
+        </Button>
+      )}
+      <Button
+        size="sm"
+        disabled={!api.dirty || props.saving}
+        onClick={() => void api.save()}
+        aria-label={`Save payment entry for ${props.payment.shops?.shop_name ?? "shop"}`}
+      >
+        {props.saving ? "Saving…" : "Save"}
+      </Button>
+    </div>
+  );
+}
+
+function PaymentTableRow(props: RowProps) {
+  const api = usePaymentDraft(props);
+  const p = props.payment;
+  return (
+    <TableRow
+      className={cn(
+        p.status === "Received" && "bg-success/5",
+        api.dirty && "bg-warning/5 ring-1 ring-inset ring-warning/30",
+      )}
+    >
+      <TableCell className="whitespace-nowrap">{dateLabel(p.payment_date)}</TableCell>
+      <TableCell className="font-medium">
+        {p.shops?.shop_name ?? "—"}
+        {p.shops?.label_name && <p className="text-xs text-muted-foreground">{p.shops.label_name}</p>}
+      </TableCell>
+      <TableCell className="num text-right">{p.orders?.order_no ?? "—"}</TableCell>
+      <TableCell className="num text-right font-semibold">{inr(p.amount)}</TableCell>
+      <TableCell>
+        <ReceivedControl props={props} api={api} className="justify-end" />
+      </TableCell>
+      <TableCell>
+        <MoneyChangeControl props={props} api={api} />
+      </TableCell>
+      <TableCell
+        className={cn(
+          "num text-right font-semibold",
+          p.balance > 0 ? "text-destructive" : "text-success",
+        )}
+      >
+        {p.balance > 0 ? inr(p.balance) : "—"}
+      </TableCell>
+      <TableCell>
+        <PaymentStatusBadge payment={p} />
+      </TableCell>
+      <TableCell>
+        <CollectorControl props={props} api={api} className="w-[160px]" />
+      </TableCell>
+      <TableCell>
+        <CollectedDateControl props={props} api={api} className="w-[150px]" />
+      </TableCell>
+      <TableCell>
+        <ExpectedDateControl props={props} api={api} className="w-[150px]" />
+      </TableCell>
+      <TableCell>
+        <SaveEntry props={props} api={api} />
+      </TableCell>
+    </TableRow>
+  );
+}
+
+function PaymentCardItem(props: RowProps) {
+  const api = usePaymentDraft(props);
+  const p = props.payment;
+  return (
+    <RecordCard
+      className={cn(
+        p.status === "Received" && "bg-success/5",
+        api.dirty && "bg-warning/5 ring-1 ring-inset ring-warning/30",
+      )}
+      title={p.shops?.shop_name ?? "—"}
+      subtitle={
+        <>
+          {p.shops?.label_name && <span>{p.shops.label_name} · </span>}
+          Order {p.orders?.order_no ?? "—"} · {dateLabel(p.payment_date)}
+        </>
+      }
+      badge={<PaymentStatusBadge payment={p} />}
+    >
+      <RecordField label="Bill amount">
+        <span className="num font-semibold">{inr(p.amount)}</span>
+      </RecordField>
+      <RecordField label="Balance">
+        <span
+          className={cn("num font-semibold", p.balance > 0 ? "text-destructive" : "text-success")}
+        >
+          {p.balance > 0 ? inr(p.balance) : "Settled"}
+        </span>
+      </RecordField>
+      <RecordField label="Received">
+        <ReceivedControl props={props} api={api} className="justify-end" />
+      </RecordField>
+      <RecordField label="Money Change">
+        <MoneyChangeControl props={props} api={api} />
+      </RecordField>
+      <RecordField label="Collected by" align="stretch">
+        <CollectorControl props={props} api={api} className="w-full sm:max-w-[260px]" />
+      </RecordField>
+      <RecordField label="Date of collection" align="stretch">
+        <CollectedDateControl props={props} api={api} className="w-full sm:max-w-[260px]" />
+      </RecordField>
+      <RecordField label="Expected collection date" align="stretch">
+        <ExpectedDateControl props={props} api={api} className="w-full sm:max-w-[260px]" />
+      </RecordField>
+      <RecordField label="Entry" align="stretch">
+        <SaveEntry props={props} api={api} />
+      </RecordField>
+    </RecordCard>
   );
 }
 

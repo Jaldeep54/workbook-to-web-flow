@@ -3,10 +3,12 @@ import type { Request, Response } from "express";
 import { LabelProduct } from "../models/catalogue.model.js";
 import { LabelOrder, type ILabelOrder } from "../models/order.model.js";
 import { Shop } from "../models/shop.model.js";
+import { PahelReceipt } from "../models/pahel.model.js";
 import {
   labelOrderSuggestions,
   labelStock,
   labelStockSummary,
+  pahelStock,
 } from "../services/label-stock.service.js";
 import { nextOrderNo } from "../services/order.service.js";
 import { ApiError } from "../utils/api-error.js";
@@ -83,9 +85,20 @@ async function buildLines(lines: LabelLineInput[]) {
   return resolved;
 }
 
+/** Pahel shops have no label stock of their own — labels go into the shared Pahel stock. */
+async function assertNotPahel(shopId: string) {
+  const shop = await Shop.findById(shopId, { is_pahel: 1 }).lean();
+  if (!shop) throw ApiError.badRequest("Shop not found");
+  if (shop.is_pahel) {
+    throw ApiError.badRequest(
+      "This is a Pahel shop — add Pahel labels to the shared Pahel stock instead of ordering for the shop",
+    );
+  }
+}
+
 export async function createLabelOrder(req: Request, res: Response) {
   const body = req.body as { shop_id: string; order_date: string; lines: LabelLineInput[] };
-  if (!(await Shop.exists({ _id: body.shop_id }))) throw ApiError.badRequest("Shop not found");
+  await assertNotPahel(body.shop_id);
 
   const label_order_lines = await buildLines(body.lines);
   const order = await LabelOrder.create({
@@ -116,7 +129,7 @@ export async function createLabelOrdersBulk(req: Request, res: Response) {
 
   for (const entry of body.orders) {
     try {
-      if (!(await Shop.exists({ _id: entry.shop_id }))) throw ApiError.badRequest("Shop not found");
+      await assertNotPahel(entry.shop_id);
       const label_order_lines = await buildLines(entry.lines);
       const order = await LabelOrder.create({
         shop_id: entry.shop_id,
@@ -154,4 +167,39 @@ export async function getLabelStockSummary(_req: Request, res: Response) {
 export async function getLabelSuggestions(req: Request, res: Response) {
   const historyMonths = Number(req.query.historyMonths) || 3;
   return ok(res, await labelOrderSuggestions(historyMonths));
+}
+
+/* ------------------------------------------------------------- pahel stock */
+
+export async function getPahelStock(_req: Request, res: Response) {
+  const [rows, receipts] = await Promise.all([
+    pahelStock(),
+    PahelReceipt.find().sort({ received_date: -1, created_at: -1 }).limit(50).lean(),
+  ]);
+  return ok(res, {
+    rows,
+    receipts: receipts.map(({ _id, ...rest }) => ({ id: _id, ...rest })),
+  });
+}
+
+export async function createPahelReceipt(req: Request, res: Response) {
+  const body = req.body as {
+    received_date: string;
+    notes?: string | null;
+    lines: LabelLineInput[];
+  };
+  const lines = await buildLines(body.lines);
+  const receipt = await PahelReceipt.create({
+    received_date: body.received_date,
+    notes: body.notes ?? null,
+    lines,
+    total_labels: round2(lines.reduce((sum, l) => sum + l.products, 0)),
+  });
+  return created(res, receipt.toJSON());
+}
+
+export async function deletePahelReceipt(req: Request, res: Response) {
+  const result = await PahelReceipt.deleteOne({ _id: req.params.id });
+  if (result.deletedCount === 0) throw ApiError.notFound("Pahel receipt not found");
+  return ok(res, { message: "Pahel receipt deleted" });
 }

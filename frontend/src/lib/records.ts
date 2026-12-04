@@ -1,5 +1,6 @@
 import { queryOptions } from "@tanstack/react-query";
 
+import { ALL_MONTHS } from "@/lib/domain";
 import {
   costsApi,
   deliveriesApi,
@@ -16,7 +17,11 @@ import {
 export const ordersQuery = (month: string, shopId: string | "all") =>
   queryOptions({
     queryKey: ["orders", month, shopId],
-    queryFn: () => ordersApi.list({ month, shopId: shopId === "all" ? undefined : shopId }),
+    queryFn: () =>
+      ordersApi.list({
+        month: month === ALL_MONTHS ? undefined : month,
+        shopId: shopId === "all" ? undefined : shopId,
+      }),
   });
 
 /**
@@ -53,7 +58,11 @@ export const deliveryDueDatesQuery = (financialYear: string) =>
 export const deliveriesQuery = (month: string, shopId: string | "all") =>
   queryOptions({
     queryKey: ["deliveries", month, shopId],
-    queryFn: () => deliveriesApi.list({ month, shopId: shopId === "all" ? undefined : shopId }),
+    queryFn: () =>
+      deliveriesApi.list({
+        month: month === ALL_MONTHS ? undefined : month,
+        shopId: shopId === "all" ? undefined : shopId,
+      }),
   });
 
 export const paymentsQuery = (
@@ -65,7 +74,7 @@ export const paymentsQuery = (
     queryKey: ["payments", month, shopId, status],
     queryFn: () =>
       paymentsApi.list({
-        month,
+        month: month === ALL_MONTHS ? undefined : month,
         shopId: shopId === "all" ? undefined : shopId,
         status: status === "all" ? undefined : status,
       }),

@@ -61,6 +61,11 @@ export interface ILabelProduct {
   labels_per_sheet: number;
   sheet_cost: number;
   low_stock_threshold: number;
+  /**
+   * Alert level for the shared Pahel stock of this label. 0 means "no alert",
+   * which is the default until one is set under Rates & settings.
+   */
+  pahel_low_stock_threshold: number;
   created_at?: Date;
   updated_at?: Date;
 }
@@ -76,6 +81,7 @@ const labelProductSchema = new Schema<ILabelProduct>(
     labels_per_sheet: { type: Number, required: true, min: 0 },
     sheet_cost: { type: Number, required: true, min: 0 },
     low_stock_threshold: { type: Number, default: 15, min: 0 },
+    pahel_low_stock_threshold: { type: Number, default: 0, min: 0 },
   },
   schemaOptions(),
 );

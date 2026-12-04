@@ -7,21 +7,30 @@ import {
   SelectValue,
 } from "@/components/ui/select";
 import { availableMonthsQuery } from "@/lib/queries";
-import { currentMonth, monthLabel, monthsInFinancialYear, recentMonths } from "@/lib/domain";
+import {
+  ALL_MONTHS,
+  currentMonth,
+  monthLabel,
+  monthsInFinancialYear,
+  recentMonths,
+} from "@/lib/domain";
 
 export function MonthPicker({
   value,
   onChange,
   financialYear,
+  allowAll = false,
 }: {
   value: string;
   onChange: (m: string) => void;
   /** When set, restricts the dropdown to the 12 months (Apr -> Mar) of this financial year. */
   financialYear?: string;
+  /** Adds an "All months" choice (value `ALL_MONTHS`) for screens that can list every month at once. */
+  allowAll?: boolean;
 }) {
   const { data } = useQuery(availableMonthsQuery);
   let months = Array.from(new Set([...(data ?? []), currentMonth(), value, ...recentMonths(12)]))
-    .filter(Boolean)
+    .filter((m) => Boolean(m) && m !== ALL_MONTHS)
     .sort((a, b) => (a < b ? 1 : -1));
 
   if (financialYear) {
@@ -40,6 +49,7 @@ export function MonthPicker({
         <SelectValue />
       </SelectTrigger>
       <SelectContent>
+        {allowAll && <SelectItem value={ALL_MONTHS}>All months</SelectItem>}
         {months.map((m) => (
           <SelectItem key={m} value={m}>
             {monthLabel(m)}

@@ -60,6 +60,7 @@ export async function clearDomainCollections(): Promise<void> {
     "invoices",
     "counters",
     "route_plans",
+    "pahel_label_receipts",
     "app_settings",
   ];
   await Promise.all(

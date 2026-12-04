@@ -12,6 +12,7 @@ import { ShopAreaFilter, ShopFilter } from "@/components/filter-bar";
 import { HighlightedDatePicker } from "@/components/highlighted-date-picker";
 import { LabelOrderDialog } from "@/components/label-order-dialog";
 import { LabelOrderSuggestionTab } from "@/components/label-order-suggestion";
+import { PahelStockCard } from "@/components/pahel-stock";
 import { StatCard } from "@/components/stat-card";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -62,7 +63,7 @@ function LabelsPage() {
     <>
       <PageHeader
         title="Labels & stock"
-        description="Stock = labels printed − labels used by orders, exactly as the workbook calculated it"
+        description="Stock = labels printed − labels used by orders. Pahel stores share one Pahel stock, shown first."
       />
       <Tabs value={tab} onValueChange={setTab}>
         <TabsList>
@@ -142,6 +143,8 @@ function StockDashboard({ onOrderSaved }: { onOrderSaved: (orderDate: string) =>
 
   return (
     <>
+      <PahelStockCard />
+
       <div className="mb-4 grid grid-cols-2 gap-3 sm:grid-cols-3 sm:gap-4">
         <StatCard label="Shops tracked" value={String(byShop.length)} />
         <StatCard

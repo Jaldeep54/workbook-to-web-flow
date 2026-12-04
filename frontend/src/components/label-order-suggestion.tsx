@@ -629,7 +629,7 @@ export function LabelOrderSuggestionTab({
                               type="number"
                               min={0}
                               step="1"
-                              value={qty}
+                              value={qty || ""}
                               onChange={(e) =>
                                 setEdited((prev) => ({
                                   ...prev,

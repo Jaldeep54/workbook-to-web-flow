@@ -29,7 +29,8 @@ export function ProductQtyGrid({
             className="num"
             readOnly={readOnly}
             disabled={readOnly}
-            value={value[p.id] ?? ""}
+            // Blank, not "0": an untouched or cleared field is simply empty.
+            value={value[p.id] || ""}
             onChange={(e) =>
               onChange({ ...value, [p.id]: e.target.value === "" ? 0 : Number(e.target.value) })
             }

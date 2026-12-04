@@ -43,6 +43,8 @@ export type LabelProduct = {
   labels_per_sheet: number;
   sheet_cost: number;
   low_stock_threshold: number;
+  /** Alert level for the shared Pahel stock of this label; 0 = no alert. */
+  pahel_low_stock_threshold: number;
 };
 
 export type Shop = {
@@ -51,6 +53,8 @@ export type Shop = {
   folder_name: string | null;
   shop_name: string;
   label_name: string | null;
+  /** Sold under the Pahel brand: label name is "Pahel" and labels come from the shared Pahel stock. */
+  is_pahel?: boolean;
   /** Name printed on invoices/delivery challans — falls back to shop_name when unset. */
   bill_name: string | null;
   design_type: number;
@@ -172,7 +176,12 @@ export function currentMonth(): string {
   return monthKey(new Date());
 }
 
+/** Month-filter value meaning "every month" — see `MonthPicker`'s `allowAll`. */
+export const ALL_MONTHS = "all";
+
 export function monthLabel(month: string): string {
+  // Lower case: it is used mid-sentence ("12 orders in all months").
+  if (month === ALL_MONTHS) return "all months";
   const [y, m] = month.split("-");
   const d = new Date(Number(y), Number(m) - 1, 1);
   return d.toLocaleDateString("en-IN", { month: "long", year: "numeric" });

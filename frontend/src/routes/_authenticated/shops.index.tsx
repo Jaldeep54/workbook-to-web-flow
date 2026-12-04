@@ -39,6 +39,7 @@ import {
   SelectValue,
 } from "@/components/ui/select";
 import { Switch } from "@/components/ui/switch";
+import { Checkbox } from "@/components/ui/checkbox";
 import {
   AlertDialog,
   AlertDialogAction,
@@ -108,6 +109,7 @@ const emptyShop = {
   folder_name: "",
   shop_name: "",
   label_name: "",
+  is_pahel: false,
   bill_name: "",
   design_type: 1,
   area_id: null as string | null,
@@ -396,6 +398,7 @@ function ShopsPage() {
       void qc.invalidateQueries({ queryKey: ["shop_products"] });
       void qc.invalidateQueries({ queryKey: ["sku_opportunity"] });
       void qc.invalidateQueries({ queryKey: ["label_stock"] });
+      void qc.invalidateQueries({ queryKey: ["pahel_stock"] });
       void qc.invalidateQueries({ queryKey: ["label_stock_summary"] });
       void qc.invalidateQueries({ queryKey: ["shop_image_url"] });
       void qc.invalidateQueries({ queryKey: ["shop_analysis"] });
@@ -463,6 +466,7 @@ function ShopsPage() {
       folder_name: shop.folder_name ?? "",
       shop_name: shop.shop_name,
       label_name: shop.label_name ?? "",
+      is_pahel: shop.is_pahel ?? false,
       bill_name: shop.bill_name ?? "",
       design_type: shop.design_type,
       area_id: shop.area_id,
@@ -571,12 +575,32 @@ function ShopsPage() {
                   onChange={(v) => setForm({ ...form, shop_name: v })}
                 />
               </div>
-              <Field
-                label="Label name"
-                required
-                value={form.label_name}
-                onChange={(v) => setForm({ ...form, label_name: v })}
-              />
+              <div className="space-y-2">
+                <Field
+                  label="Label name"
+                  required
+                  value={form.is_pahel ? "Pahel" : form.label_name}
+                  disabled={form.is_pahel}
+                  onChange={(v) => setForm({ ...form, label_name: v })}
+                />
+                <div className="flex items-center gap-2">
+                  <Checkbox
+                    id="is-pahel"
+                    checked={form.is_pahel}
+                    onCheckedChange={(checked) =>
+                      setForm({
+                        ...form,
+                        is_pahel: checked === true,
+                        label_name: checked === true ? "Pahel" : form.label_name,
+                      })
+                    }
+                  />
+                  <Label htmlFor="is-pahel" className="text-xs font-normal">
+                    Is it a Pahel store? (label name becomes “Pahel”, labels come from the Pahel
+                    stock)
+                  </Label>
+                </div>
+              </div>
               <Field
                 label="Bill name"
                 required
@@ -1063,7 +1087,10 @@ function ShopDetailsDialog({
             )}
             <div className="grid grid-cols-2 gap-x-4 gap-y-3 text-sm">
               <Detail label="Shop area" value={areaName} />
-              <Detail label="Label name" value={shop.label_name ?? "—"} />
+              <Detail
+                label="Label name"
+                value={shop.is_pahel ? "Pahel (Pahel store)" : (shop.label_name ?? "—")}
+              />
               <Detail label="Bill name" value={shop.bill_name ?? "—"} />
               <Detail label="Mobile" value={shop.mobile ?? "—"} />
               <Detail label="Handled by" value={shop.handled_by ?? "—"} />
@@ -1146,12 +1173,14 @@ function Field({
   onChange,
   type = "text",
   required = false,
+  disabled = false,
 }: {
   label: string;
   value: string;
   onChange: (v: string) => void;
   type?: string;
   required?: boolean;
+  disabled?: boolean;
 }) {
   return (
     <div className="space-y-1.5">
@@ -1163,6 +1192,7 @@ function Field({
         value={value}
         onChange={(e) => onChange(e.target.value)}
         aria-required={required}
+        disabled={disabled}
       />
     </div>
   );

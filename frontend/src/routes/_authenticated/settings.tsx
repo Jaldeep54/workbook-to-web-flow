@@ -210,6 +210,7 @@ function LabelRates() {
           labels_per_sheet: row.labels_per_sheet,
           sheet_cost: row.sheet_cost,
           low_stock_threshold: row.low_stock_threshold,
+          pahel_low_stock_threshold: row.pahel_low_stock_threshold ?? 0,
         });
       }
     },
@@ -218,6 +219,7 @@ function LabelRates() {
       void qc.invalidateQueries({ queryKey: ["label_products"] });
       void qc.invalidateQueries({ queryKey: ["label_stock"] });
       void qc.invalidateQueries({ queryKey: ["label_stock_summary"] });
+      void qc.invalidateQueries({ queryKey: ["pahel_stock"] });
       // The database recalculates each product's Label / unit from these rates —
       // refetch so the Product rates tab picks up the new figure immediately.
       void qc.invalidateQueries({ queryKey: ["products"] });
@@ -237,6 +239,12 @@ function LabelRates() {
             <TableHead className="text-right">Labels per sheet</TableHead>
             <TableHead className="text-right">Sheet cost</TableHead>
             <TableHead className="text-right">Low stock below</TableHead>
+            <TableHead
+              className="text-right"
+              title="Alert level for the shared Pahel label stock. Leave empty for no alert."
+            >
+              Pahel stock alert below
+            </TableHead>
           </TableRow>
         </TableHeader>
         <TableBody>
@@ -254,6 +262,17 @@ function LabelRates() {
                   />
                 </TableCell>
               ))}
+              <TableCell className="text-right">
+                <Input
+                  type="number"
+                  min={0}
+                  step="1"
+                  className="num ml-auto w-28 text-right"
+                  aria-label={`Pahel stock alert level for ${lp.name}`}
+                  value={lp.pahel_low_stock_threshold || ""}
+                  onChange={(e) => set(lp.id, "pahel_low_stock_threshold", Number(e.target.value))}
+                />
+              </TableCell>
             </TableRow>
           ))}
         </TableBody>

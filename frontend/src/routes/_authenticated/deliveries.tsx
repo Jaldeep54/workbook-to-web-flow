@@ -50,6 +50,7 @@ import {
   computeDeliveryTotals,
   currentFinancialYear,
   currentMonth,
+  ALL_MONTHS,
   monthKey,
   monthLabel,
   type QtyMap,
@@ -175,7 +176,7 @@ function DeliveriesPage() {
               }}
               dates={allDeliveries.map((d) => d.delivery_date)}
             />
-            <MonthPicker value={month} onChange={setMonth} financialYear={fy} />
+            <MonthPicker value={month} onChange={setMonth} financialYear={fy} allowAll />
             <ShopAreaFilter
               value={areaFilter}
               onChange={(area) => {
@@ -295,7 +296,7 @@ function DeliveriesPage() {
       />
 
       <div className="mb-6 grid grid-cols-2 gap-3 sm:grid-cols-3 sm:gap-4">
-        <StatCard label="Sales this month" value={inr(totalSales)} tone="accent" />
+        <StatCard label={month === ALL_MONTHS ? "Total sales" : "Sales this month"} value={inr(totalSales)} tone="accent" />
         <StatCard label="Fixed cost" value={inr(totalCost)} />
         <StatCard
           label="Profit"

@@ -12,6 +12,21 @@ export type { FieldRole };
  * to the tables that render it, and no translation layer to drift.
  */
 
+/**
+ * The list endpoints are paged (500 a page at most). A single month never gets
+ * near that, but "All months" can, so these screens read every page rather than
+ * silently stopping at the first.
+ */
+async function listAllPages<T>(path: string, query: Record<string, string | number | undefined>) {
+  const rows: T[] = [];
+  for (let page = 1; page <= 100; page += 1) {
+    const { data, meta } = await api.list<T[]>(path, { ...query, limit: 500, page });
+    rows.push(...data);
+    if (!meta?.hasNextPage) break;
+  }
+  return rows;
+}
+
 /* ------------------------------------------------------------------- shops */
 
 export type ShopWithImage = Shop & { image_url?: string | null; product_ids?: string[] };
@@ -125,13 +140,12 @@ export const ordersApi = {
     date?: string;
     pending?: boolean;
   }) =>
-    api.get<OrderRecord[]>("/orders", {
+    listAllPages<OrderRecord>("/orders", {
       month: params.month,
       shopId: params.shopId,
       areaId: params.areaId,
       date: params.date,
       pending: params.pending ? "true" : undefined,
-      limit: 500,
     }),
   deliverySheet: (date: string, areaId?: string) =>
     api.get<OrderRecord[]>("/orders/delivery-sheet", { date, areaId }),
@@ -168,7 +182,7 @@ export type DeliveryRecord = {
 
 export const deliveriesApi = {
   list: (params: { month?: string; shopId?: string; areaId?: string }) =>
-    api.get<DeliveryRecord[]>("/deliveries", { ...params, limit: 500 }),
+    listAllPages<DeliveryRecord>("/deliveries", params),
   create: (payload: { order_id: string; delivery_date: string; status?: string }) =>
     api.post<DeliveryRecord>("/deliveries", payload),
   update: (id: string, payload: { status?: string; delivery_date?: string }) =>
@@ -212,7 +226,7 @@ export type PaymentCollector = {
 
 export const paymentsApi = {
   list: (params: { month?: string; shopId?: string; areaId?: string; status?: string }) =>
-    api.get<PaymentRecord[]>("/payments", { ...params, limit: 500 }),
+    listAllPages<PaymentRecord>("/payments", params),
   moneyChanges: (params: { month?: string; shopId?: string; areaId?: string }) =>
     api.get<MoneyChangeRecord[]>("/payments/change-money", params),
   updateMoneyChange: (
@@ -325,8 +339,36 @@ export const labelOrdersApi = {
   remove: (id: string) => api.delete<{ message: string }>(`/label-orders/${id}`),
 };
 
+export type PahelStockRow = {
+  label_product_id: string;
+  label_product_name: string;
+  label_product_short_name: string;
+  sort_order: number;
+  received: number;
+  used: number;
+  stock: number;
+  pahel_low_stock_threshold: number;
+  is_low: boolean;
+};
+
+export type PahelReceipt = {
+  id: string;
+  received_date: string;
+  notes: string | null;
+  total_labels: number;
+  lines: Array<{ label_product_id: string; sheets: number; products: number }>;
+};
+
 export const labelStockApi = {
   stock: () => api.get<LabelStockRow[]>("/labels/stock"),
+  pahel: () => api.get<{ rows: PahelStockRow[]; receipts: PahelReceipt[] }>("/labels/pahel"),
+  addPahelReceipt: (payload: {
+    received_date: string;
+    notes?: string | null;
+    lines: Array<{ label_product_id: string; sheets: number }>;
+  }) => api.post<PahelReceipt>("/labels/pahel/receipts", payload),
+  removePahelReceipt: (id: string) =>
+    api.delete<{ message: string }>(`/labels/pahel/receipts/${id}`),
   summary: () => api.get<ShopLabelSummary[]>("/labels/stock-summary"),
   suggestions: (historyMonths?: number) =>
     api.get<LabelOrderSuggestionRow[]>("/labels/suggestions", { historyMonths }),

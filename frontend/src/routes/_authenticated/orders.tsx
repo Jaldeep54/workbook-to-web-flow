@@ -39,7 +39,7 @@ import { Can, RESOURCES } from "@/hooks/usePermissions";
 import { ordersApi } from "@/services/klinzo.service";
 import { productsQuery, shopsQuery } from "@/lib/queries";
 import { ordersQuery, type OrderRecord } from "@/lib/records";
-import { currentFinancialYear, currentMonth, monthLabel, monthKey } from "@/lib/domain";
+import { ALL_MONTHS, currentFinancialYear, currentMonth, monthLabel, monthKey } from "@/lib/domain";
 import { dateLabel, num } from "@/lib/format";
 import { downloadCsv } from "@/lib/export";
 
@@ -128,6 +128,7 @@ function OrdersPage() {
       "delivery_sheet",
       "dashboard_summary",
       "label_stock",
+      "pahel_stock",
       "label_stock_summary",
       "available_months",
       "order_qty_by_product",
@@ -198,11 +199,12 @@ function OrdersPage() {
                 setExactDate(null);
               }}
               financialYear={fy}
+              allowAll
             />
             <HighlightedDatePicker
               value={exactDate}
               onChange={setExactDate}
-              month={month}
+              month={month === ALL_MONTHS ? undefined : month}
               highlightedDates={orderDatesThisMonth}
               placeholder="Any date"
             />

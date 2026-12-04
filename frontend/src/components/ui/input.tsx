@@ -13,6 +13,11 @@ const Input = React.forwardRef<HTMLInputElement, React.ComponentProps<"input">>(
         )}
         ref={ref}
         {...props}
+        onWheel={(e) => {
+          // A focused number field would otherwise change as the page scrolls.
+          if (type === "number") e.currentTarget.blur();
+          props.onWheel?.(e);
+        }}
       />
     );
   },

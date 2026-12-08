@@ -119,13 +119,15 @@ function DirectSellingPage() {
   });
 
   const { data: products = [] } = useQuery(productsQuery);
-  const activeProducts = products.filter((p) => p.is_active);
 
   // Dialog state
   const [dialogOpen, setDialogOpen] = useState(false);
   const [editingId, setEditingId] = useState<string | null>(null);
   const [form, setForm] = useState<FormState>(emptyForm());
   const [deletingId, setDeletingId] = useState<string | null>(null);
+
+  // Keep the selected product listed even if it has since been deactivated.
+  const productOptions = products.filter((p) => p.is_active || p.id === form.product_id);
 
   const profit = form.selling_price - form.production_cost - form.label_cost - form.jar_pouch_cost;
 
@@ -343,7 +345,7 @@ function DirectSellingPage() {
                 <Select
                   value={form.product_id}
                   onValueChange={(val) => {
-                    const p = activeProducts.find((x) => x.id === val);
+                    const p = productOptions.find((x) => x.id === val);
                     if (p) applyProduct(p, form.quantity);
                   }}
                 >
@@ -351,7 +353,7 @@ function DirectSellingPage() {
                     <SelectValue placeholder="Select product" />
                   </SelectTrigger>
                   <SelectContent>
-                    {activeProducts.map((p) => (
+                    {productOptions.map((p) => (
                       <SelectItem key={p.id} value={p.id}>
                         {p.name}
                       </SelectItem>
@@ -367,10 +369,12 @@ function DirectSellingPage() {
                 type="number"
                 min={1}
                 className="col-span-2"
-                value={form.quantity}
+                // 0 stands for an empty box while the user is retyping.
+                value={form.quantity || ""}
+                onFocus={(e) => e.target.select()}
                 onChange={(e) => {
-                  const qty = Math.max(1, Number(e.target.value));
-                  const p = activeProducts.find((x) => x.id === form.product_id);
+                  const qty = Math.max(0, Math.floor(Number(e.target.value)));
+                  const p = productOptions.find((x) => x.id === form.product_id);
                   if (p) {
                     applyProduct(p, qty);
                   } else {
@@ -414,6 +418,7 @@ function DirectSellingPage() {
                   step={0.01}
                   className="col-span-2 num text-right"
                   value={form[key]}
+                  onFocus={(e) => e.target.select()}
                   onChange={(e) => setForm((f) => ({ ...f, [key]: Number(e.target.value) }))}
                 />
               </div>
@@ -441,6 +446,7 @@ function DirectSellingPage() {
                 step={0.01}
                 className="col-span-2 num text-right"
                 value={form.payment_amount}
+                onFocus={(e) => e.target.select()}
                 onChange={(e) => setForm((f) => ({ ...f, payment_amount: Number(e.target.value) }))}
               />
             </div>
@@ -471,7 +477,7 @@ function DirectSellingPage() {
               Cancel
             </Button>
             <Button
-              disabled={save.isPending || !form.product_id || !form.sold_by}
+              disabled={save.isPending || !form.product_id || !form.sold_by || form.quantity < 1}
               onClick={() => save.mutate()}
             >
               {save.isPending ? "Saving…" : editingId ? "Update" : "Record Sale"}

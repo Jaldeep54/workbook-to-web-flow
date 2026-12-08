@@ -428,8 +428,11 @@ function DirectSellingPage() {
               <Input
                 type="number"
                 className="col-span-2 num text-right"
+                min={0}
+                step={0.01}
                 value={form.selling_price}
-                readOnly
+                onFocus={(e) => e.target.select()}
+                onChange={(e) => setForm((f) => ({ ...f, selling_price: Number(e.target.value) }))}
               />
             </div>
             {/* Profit (read-only) */}

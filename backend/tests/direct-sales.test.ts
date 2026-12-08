@@ -62,11 +62,11 @@ describe("Direct sales", () => {
     expect(august.status).toBe(200);
     expect(august.body.data.rows).toHaveLength(2);
     expect(august.body.data.rows.map((row: { selling_price: number }) => row.selling_price)).toEqual([
-      100, 100,
+      150, 100,
     ]);
     expect(august.body.data.summary).toEqual({
-      totalSales: 200,
-      totalProfit: 70,
+      totalSales: 250,
+      totalProfit: 120,
     });
 
     const filtered = await admin.get(
@@ -82,7 +82,7 @@ describe("Direct sales", () => {
     expect(cash.body.data.moneyInHand).toBe(310);
   });
 
-  it("uses the configured direct-selling rate even if the request submits another price", async () => {
+  it("saves a custom price, and falls back to the product rate when none is sent", async () => {
     const updatedProduct = await admin
       .patch(`/products/${productId}`)
       .send({ direct_selling_price: 250 });
@@ -103,12 +103,17 @@ describe("Direct sales", () => {
     });
 
     expect(created.status).toBe(201);
-    expect(created.body.data.selling_price).toBe(500);
-    expect(created.body.data.profit).toBe(400);
+    expect(created.body.data.selling_price).toBe(1);
+    expect(created.body.data.profit).toBe(-99);
+
+    const repriced = await admin
+      .patch(`/direct-sales/${created.body.data.id}`)
+      .send({ selling_price: 450 });
+    expect(repriced.body.data.selling_price).toBe(450);
+    expect(repriced.body.data.profit).toBe(350);
 
     const updated = await admin.patch(`/direct-sales/${created.body.data.id}`).send({
       quantity: 3,
-      selling_price: 1,
     });
     expect(updated.body.data.selling_price).toBe(750);
     expect(updated.body.data.profit).toBe(650);

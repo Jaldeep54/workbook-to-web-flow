@@ -80,11 +80,8 @@ export async function createDirectSale(req: Request, res: Response) {
   const product = await Product.findById(body.product_id).lean();
   if (!product) throw ApiError.badRequest("Product not found");
 
-  const unitPrice = product.direct_selling_price ?? product.selling_price;
-  const sale = await DirectSale.create({
-    ...body,
-    selling_price: +(unitPrice * body.quantity).toFixed(2),
-  });
+  // The submitted total wins: the seller may charge other than the product rate.
+  const sale = await DirectSale.create(body);
   return created(res, strip(sale.toObject()));
 }
 
@@ -94,13 +91,15 @@ export async function updateDirectSale(req: Request, res: Response) {
   const body = req.body as Record<string, unknown> & {
     product_id?: string;
     quantity?: number;
+    selling_price?: number;
   };
   const productId = body.product_id ?? sale.product_id;
   const quantity = body.quantity ?? sale.quantity;
   const priceChanged = productId !== sale.product_id || quantity !== sale.quantity;
-  let sellingPrice = sale.selling_price;
+  let sellingPrice = body.selling_price ?? sale.selling_price;
 
-  if (priceChanged) {
+  // Fall back to the product rate only when no price was submitted.
+  if (priceChanged && body.selling_price === undefined) {
     const product = await Product.findById(productId).lean();
     if (!product) throw ApiError.badRequest("Product not found");
     const unitPrice = product.direct_selling_price ?? product.selling_price;

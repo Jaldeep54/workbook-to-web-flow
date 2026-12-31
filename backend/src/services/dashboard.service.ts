@@ -32,6 +32,8 @@ export type DashboardSummary = {
   paymentCount: number;
   paymentsReceived: number;
   paymentsPending: number;
+  /** Discounts allowed on bills delivered in the period; deducted from profit. */
+  totalDiscount: number;
   variableCost: number;
   labelOrderCount: number;
   labelByProduct: Record<string, number>;
@@ -173,7 +175,15 @@ async function outstandingTotal(filter: Record<string, unknown>): Promise<number
         _id: null,
         total: {
           $sum: {
-            $max: [0, { $subtract: ["$amount", { $ifNull: ["$amount_received", 0] }] }],
+            $max: [
+              0,
+              {
+                $subtract: [
+                  { $subtract: ["$amount", { $ifNull: ["$discount", 0] }] },
+                  { $ifNull: ["$amount_received", 0] },
+                ],
+              },
+            ],
           },
         },
       },
@@ -207,6 +217,7 @@ export async function dashboardSummary(
     paymentCount,
     paymentsReceived,
     paymentsPending,
+    totalDiscount,
     variableCost,
     labelOrderCount,
     labelByProduct,
@@ -226,6 +237,9 @@ export async function dashboardSummary(
     Payment.countDocuments({ ...paymentFilter, amount_received: { $gt: 0 } }),
     sumField(Payment, paymentFilter, "amount_received"),
     outstandingTotal(paymentFilter),
+    // Payments are raised on the delivery date, so their month is the month the
+    // order was delivered — the month a discount reduces the profit of.
+    sumField(Payment, paymentFilter, "discount"),
     sumField(VariableCost, periodFilter("cost_date", period), "amount"),
     LabelOrder.countDocuments({ ...labelFilter, total_labels: { $gt: 0 } }),
     labelsByProductKey(labelFilter),
@@ -268,6 +282,7 @@ export async function dashboardSummary(
     paymentCount,
     paymentsReceived,
     paymentsPending,
+    totalDiscount,
     variableCost,
     labelOrderCount,
     labelByProduct,

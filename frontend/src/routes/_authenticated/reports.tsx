@@ -60,7 +60,11 @@ function ReportsPage() {
 
   const rows = months.map((m, i) => {
     const s = results[i].data as DashboardSummary | undefined;
-    const profit = (s?.totalSales ?? 0) - (s?.totalFixedCost ?? 0) - (s?.variableCost ?? 0);
+    const profit =
+      (s?.totalSales ?? 0) -
+      (s?.totalFixedCost ?? 0) -
+      (s?.variableCost ?? 0) -
+      (s?.totalDiscount ?? 0);
     return {
       month: m,
       label: monthLabel(m).replace(/ \d{4}$/, ""),

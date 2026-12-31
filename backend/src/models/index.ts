@@ -12,3 +12,5 @@ export * from "./collection.model.js";
 export * from "./direct-sale.model.js";
 export * from "./route-plan.model.js";
 export * from "./pahel.model.js";
+export * from "./price-change.model.js";
+export * from "./stock-adjustment.model.js";

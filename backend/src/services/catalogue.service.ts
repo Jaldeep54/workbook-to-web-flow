@@ -1,5 +1,6 @@
 import { LabelProduct, Product } from "../models/catalogue.model.js";
 import { round4 } from "../utils/date.js";
+import { loadChangeIndex, rateAsOf } from "./price-history.service.js";
 
 /**
  * "Label / unit" is never a manually entered figure: it is the sum of
@@ -26,8 +27,26 @@ export async function computeProductLabelCost(productId: string): Promise<number
   );
 }
 
-/** Live label cost for every product, keyed by product id. */
-export async function labelCostByProduct(): Promise<Map<string, number>> {
+/**
+ * Label cost for every product, keyed by product id — live by default, or as
+ * it stood on `asOf` (YYYY-MM-DD) by replaying the label rate log.
+ */
+export async function labelCostByProduct(asOf?: string | null): Promise<Map<string, number>> {
+  if (asOf) {
+    const labels = await LabelProduct.find({}, { product_id: 1, sheet_cost: 1, labels_per_sheet: 1 }).lean();
+    const index = await loadChangeIndex(
+      "label",
+      labels.map((l) => l._id),
+    );
+    const totals = new Map<string, number>();
+    for (const l of labels) {
+      const sheetCost = rateAsOf(index, l._id, "sheet_cost", Number(l.sheet_cost), asOf);
+      const perSheet = rateAsOf(index, l._id, "labels_per_sheet", Number(l.labels_per_sheet), asOf);
+      totals.set(l.product_id, (totals.get(l.product_id) ?? 0) + (perSheet > 0 ? sheetCost / perSheet : 0));
+    }
+    return new Map(Array.from(totals, ([id, cost]) => [id, round4(cost)]));
+  }
+
   const rows = await LabelProduct.aggregate<{ _id: string; cost: number }>([
     {
       $group: {

@@ -64,6 +64,8 @@ export type PendingDelivery = {
   delivery_date: string | null;
   amount: number;
   amount_received: number;
+  /** Discount allowed on the bill; already deducted from `balance`. */
+  discount: number;
   money_change_applied: number;
   balance: number;
 };
@@ -91,6 +93,7 @@ export async function pendingDeliveries(shopId: string): Promise<PendingDelivery
     .map((p) => {
       const amount = Number(p.amount) || 0;
       const received = Number(p.amount_received) || 0;
+      const discount = Number(p.discount) || 0;
       return {
         payment_id: p._id,
         order_id: p.order_id,
@@ -98,8 +101,9 @@ export async function pendingDeliveries(shopId: string): Promise<PendingDelivery
         delivery_date: deliveryDate.get(p.order_id) ?? p.payment_date ?? null,
         amount,
         amount_received: received,
-        money_change_applied: moneyChangeFor(amount, received),
-        balance: balanceFor(amount, received),
+        discount,
+        money_change_applied: moneyChangeFor(amount, received, discount),
+        balance: balanceFor(amount, received, discount),
       };
     })
     .filter((p) => p.balance > 0)
@@ -183,8 +187,8 @@ export async function recordCollection(input: CollectionInput) {
         {
           $set: {
             amount_received: received,
-            status: derivePaymentStatus(row.amount, received),
-            money_change_applied: moneyChangeFor(row.amount, received),
+            status: derivePaymentStatus(row.amount, received, row.discount),
+            money_change_applied: moneyChangeFor(row.amount, received, row.discount),
             collected_date: input.collectionDate,
             collected_by: input.collectedBy.name,
             collected_by_user_id: input.collectedBy.id,

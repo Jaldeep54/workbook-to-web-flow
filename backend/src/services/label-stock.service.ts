@@ -2,13 +2,15 @@ import { LabelProduct } from "../models/catalogue.model.js";
 import { LabelOrder, Order } from "../models/order.model.js";
 import { PahelReceipt } from "../models/pahel.model.js";
 import { Shop, ShopProduct } from "../models/shop.model.js";
-import { addMonths, currentMonth, round2 } from "../utils/date.js";
+import { StockAdjustment } from "../models/stock-adjustment.model.js";
+import { ApiError } from "../utils/api-error.js";
+import { addMonths, currentMonth, round2, todayIso } from "../utils/date.js";
 
 /**
  * Label stock, straight from the workbook's formula:
  *
  *   stock = Σ labels received (label order lines) − Σ labels used (order lines
- *           for the product that label belongs to)
+ *           for the product that label belongs to) + Σ manual stock corrections
  *
  * This replaces the `label_stock_view` / `shop_label_stock_summary` views. The
  * numbers are derived, never stored, so they can't drift from the orders they
@@ -46,6 +48,16 @@ async function receivedLabels(): Promise<Map<string, number>> {
   return new Map(rows.map((r) => [cellKey(r._id.s, r._id.l), r.total]));
 }
 
+/** Manual corrections per shop x label product; the Pahel pool is keyed "pahel". */
+const POOL = "pahel";
+
+async function adjustmentTotals(): Promise<Map<string, number>> {
+  const rows = await StockAdjustment.aggregate<{ _id: { s: string | null; l: string }; total: number }>([
+    { $group: { _id: { s: "$shop_id", l: "$label_product_id" }, total: { $sum: "$delta" } } },
+  ]);
+  return new Map(rows.map((r) => [cellKey(r._id.s ?? POOL, r._id.l), r.total]));
+}
+
 /** Product quantities ordered per shop x product (= labels consumed). */
 async function usedQuantities(monthFilter?: { $gte: string; $lte: string }): Promise<
   Map<string, number>
@@ -65,7 +77,7 @@ async function usedQuantities(monthFilter?: { $gte: string; $lte: string }): Pro
 }
 
 export async function labelStock(): Promise<LabelStockRow[]> {
-  const [shops, labelProducts, shopProducts, received, used] = await Promise.all([
+  const [shops, labelProducts, shopProducts, received, used, adjusted] = await Promise.all([
     Shop.find(
       { is_active: true, is_pahel: { $ne: true } },
       { shop_name: 1, code: 1, design_type: 1 },
@@ -76,6 +88,7 @@ export async function labelStock(): Promise<LabelStockRow[]> {
     ShopProduct.find({}, { shop_id: 1, product_id: 1 }).lean(),
     receivedLabels(),
     usedQuantities(),
+    adjustmentTotals(),
   ]);
 
   const carries = new Set(shopProducts.map((sp) => cellKey(sp.shop_id, sp.product_id)));
@@ -85,7 +98,8 @@ export async function labelStock(): Promise<LabelStockRow[]> {
     for (const lp of labelProducts) {
       const stock = round2(
         (received.get(cellKey(shop._id, lp._id)) ?? 0) -
-          (used.get(cellKey(shop._id, lp.product_id)) ?? 0),
+          (used.get(cellKey(shop._id, lp.product_id)) ?? 0) +
+          (adjusted.get(cellKey(shop._id, lp._id)) ?? 0),
       );
       const sells = carries.has(cellKey(shop._id, lp.product_id));
       // Same scoping rule as the view: labels the shop carries, plus any label
@@ -301,13 +315,14 @@ export type PahelStockRow = {
 };
 
 export async function pahelStock(): Promise<PahelStockRow[]> {
-  const [labelProducts, pahelShops, receipts] = await Promise.all([
+  const [labelProducts, pahelShops, receipts, adjusted] = await Promise.all([
     LabelProduct.find().sort({ sort_order: 1 }).lean(),
     Shop.find({ is_pahel: true }, { _id: 1 }).lean(),
     PahelReceipt.aggregate<{ _id: string; total: number }>([
       { $unwind: "$lines" },
       { $group: { _id: "$lines.label_product_id", total: { $sum: "$lines.products" } } },
     ]),
+    adjustmentTotals(),
   ]);
 
   const received = new Map(receipts.map((r) => [r._id, r.total]));
@@ -323,7 +338,7 @@ export async function pahelStock(): Promise<PahelStockRow[]> {
   return labelProducts.map((lp) => {
     const inQty = received.get(lp._id) ?? 0;
     const outQty = used.get(lp.product_id) ?? 0;
-    const stock = round2(inQty - outQty);
+    const stock = round2(inQty - outQty + (adjusted.get(cellKey(POOL, lp._id)) ?? 0));
     const threshold = lp.pahel_low_stock_threshold ?? 0;
     return {
       label_product_id: lp._id,
@@ -337,4 +352,59 @@ export async function pahelStock(): Promise<PahelStockRow[]> {
       is_low: threshold > 0 && stock < threshold,
     };
   });
+}
+
+/* ------------------------------------------------------------ edit the stock */
+
+export type StockEditInput = {
+  /** A shop id, or null for the shared Pahel stock. */
+  shopId: string | null;
+  labelProductId: string;
+  /** The counted figure the stock should read from now on. */
+  stock: number;
+  reason?: string | null;
+  actorName?: string | null;
+};
+
+/**
+ * Sets a stock figure by recording the difference as an adjustment, so the
+ * calculated number now reads exactly `stock`. Received and used are untouched,
+ * which keeps the label order and delivery history intact and auditable.
+ */
+export async function setLabelStock(input: StockEditInput) {
+  const label = await LabelProduct.findById(input.labelProductId, { _id: 1 }).lean();
+  if (!label) throw ApiError.badRequest("The selected label does not exist");
+
+  let previous: number;
+  if (input.shopId === null) {
+    const row = (await pahelStock()).find((r) => r.label_product_id === input.labelProductId);
+    previous = row?.stock ?? 0;
+  } else {
+    const shop = await Shop.findById(input.shopId, { is_pahel: 1, is_active: 1 }).lean();
+    if (!shop) throw ApiError.notFound("Shop not found");
+    if (shop.is_pahel) {
+      throw ApiError.badRequest("Pahel shops share one stock — edit the Pahel stock instead");
+    }
+    const row = (await labelStock()).find(
+      (r) => r.shop_id === input.shopId && r.label_product_id === input.labelProductId,
+    );
+    if (!row) throw ApiError.badRequest("This shop does not carry that product's label");
+    previous = row.stock;
+  }
+
+  const next = round2(input.stock);
+  const delta = round2(next - previous);
+  if (delta === 0) return { previous_stock: previous, new_stock: next, delta: 0 };
+
+  await StockAdjustment.create({
+    shop_id: input.shopId,
+    label_product_id: input.labelProductId,
+    delta,
+    previous_stock: previous,
+    new_stock: next,
+    reason: input.reason?.trim() || null,
+    adjusted_date: todayIso(),
+    adjusted_by: input.actorName ?? null,
+  });
+  return { previous_stock: previous, new_stock: next, delta };
 }

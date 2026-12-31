@@ -7,6 +7,7 @@ import {
   balanceFor,
   derivePaymentStatus,
   moneyChangeFor,
+  payableFor,
   type IPayment,
 } from "../models/order.model.js";
 import { Role } from "../models/role.model.js";
@@ -39,6 +40,7 @@ function present(payment: IPayment, shops: Map<string, ShopRef>, orderNos: Map<s
   const { _id, shop_id, order_id, ...rest } = payment;
   const amount = Number(payment.amount) || 0;
   const amount_received = Number(payment.amount_received) || 0;
+  const discount = Number(payment.discount) || 0;
   return {
     id: _id,
     shop_id,
@@ -46,10 +48,11 @@ function present(payment: IPayment, shops: Map<string, ShopRef>, orderNos: Map<s
     ...rest,
     amount,
     amount_received,
-    /** Extra cash paid beyond the bill — bill 570, received 590 → 20. */
-    money_change_applied: moneyChangeFor(amount, amount_received),
-    /** What the shop still owes; never negative. */
-    balance: balanceFor(amount, amount_received),
+    discount,
+    /** Extra cash paid beyond the payable amount — bill 570, received 590 → 20. */
+    money_change_applied: moneyChangeFor(amount, amount_received, discount),
+    /** What the shop still owes after cash and discount; never negative. */
+    balance: balanceFor(amount, amount_received, discount),
     shops: shops.get(shop_id) ?? null,
     orders: orderNos.has(order_id) ? { order_no: orderNos.get(order_id)! } : null,
   };
@@ -271,15 +274,26 @@ export async function updatePayment(req: Request, res: Response) {
     expected_collection_date?: string | null;
     amount?: number;
     amount_received?: number;
+    discount?: number;
     money_change_applied?: number;
   };
 
   if (body.amount !== undefined) payment.amount = body.amount;
+  if (body.discount !== undefined) {
+    if (body.discount > payment.amount) {
+      throw ApiError.badRequest("The discount cannot be more than the bill amount");
+    }
+    payment.discount = round2(body.discount);
+  }
+  // A smaller bill can no longer carry the old discount.
+  payment.discount = Math.min(Number(payment.discount) || 0, payment.amount);
 
   if (body.money_change_applied !== undefined) {
-    // Money Change is the extra paid beyond the bill, so entering it means the
-    // shop handed over the full bill plus that much.
-    payment.amount_received = round2(payment.amount + body.money_change_applied);
+    // Money Change is the extra paid beyond what was payable, so entering it
+    // means the shop handed over the payable amount plus that much.
+    payment.amount_received = round2(
+      payableFor(payment.amount, payment.discount) + body.money_change_applied,
+    );
   } else if (body.amount_received !== undefined) {
     payment.amount_received = body.amount_received;
   } else if (body.status !== undefined) {
@@ -289,7 +303,9 @@ export async function updatePayment(req: Request, res: Response) {
      * "Partial" says nothing about how much, so it only means anything
      * alongside an amount and is left to the derivation below.
      */
-    if (body.status === "Received") payment.amount_received = payment.amount;
+    if (body.status === "Received") {
+      payment.amount_received = payableFor(payment.amount, payment.discount);
+    }
     if (body.status === "Pending") payment.amount_received = 0;
   }
 
@@ -314,8 +330,12 @@ export async function updatePayment(req: Request, res: Response) {
 
   // Recomputed here as well as in the model's hook, so the value is right in
   // this response even if a future write path skips validation.
-  payment.status = derivePaymentStatus(payment.amount, payment.amount_received);
-  payment.money_change_applied = moneyChangeFor(payment.amount, payment.amount_received);
+  payment.status = derivePaymentStatus(payment.amount, payment.amount_received, payment.discount);
+  payment.money_change_applied = moneyChangeFor(
+    payment.amount,
+    payment.amount_received,
+    payment.discount,
+  );
 
   await payment.save();
 

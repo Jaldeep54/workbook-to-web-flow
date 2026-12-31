@@ -67,7 +67,12 @@ export async function listFieldShops(req: Request, res: Response) {
                 $sum: {
                   $max: [
                     0,
-                    { $subtract: ["$amount", { $ifNull: ["$amount_received", 0] }] },
+                    {
+                      $subtract: [
+                        { $subtract: ["$amount", { $ifNull: ["$discount", 0] }] },
+                        { $ifNull: ["$amount_received", 0] },
+                      ],
+                    },
                   ],
                 },
               },
@@ -116,6 +121,7 @@ export async function listShopPayments(req: Request, res: Response) {
     rows.map((row) => {
       const amount = Number(row.amount) || 0;
       const amount_received = Number(row.amount_received) || 0;
+      const discount = Number(row.discount) || 0;
       return {
         id: row._id,
         shop_id: row.shop_id,
@@ -123,8 +129,9 @@ export async function listShopPayments(req: Request, res: Response) {
         payment_date: row.payment_date,
         amount,
         amount_received,
-        money_change_applied: moneyChangeFor(amount, amount_received),
-        balance: balanceFor(amount, amount_received),
+        discount,
+        money_change_applied: moneyChangeFor(amount, amount_received, discount),
+        balance: balanceFor(amount, amount_received, discount),
         status: row.status,
         collected_by: row.collected_by,
         collected_date: row.collected_date,

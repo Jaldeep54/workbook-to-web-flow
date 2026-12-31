@@ -118,7 +118,11 @@ function Overview() {
   const areas = useQuery(shopAreasQuery);
 
   const s = summary.data;
-  const profit = (s?.totalSales ?? 0) - (s?.totalFixedCost ?? 0) - (s?.variableCost ?? 0);
+  const profit =
+    (s?.totalSales ?? 0) -
+    (s?.totalFixedCost ?? 0) -
+    (s?.variableCost ?? 0) -
+    (s?.totalDiscount ?? 0);
   /**
    * What the shops still owe: the sum of every payment's own balance, straight
    * from the API. Derived here from sales minus collections before shops could
@@ -253,7 +257,7 @@ function Overview() {
           <StatCard
             label="Profit"
             value={inr(profit)}
-            sub="Sales − fixed cost − variable cost"
+            sub="Sales − fixed cost − variable cost − discounts"
             icon={TrendingUp}
             tone={profit >= 0 ? "positive" : "negative"}
           />

@@ -1,5 +1,5 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { AlertTriangle, PackagePlus, Trash2 } from "lucide-react";
+import { AlertTriangle, PackagePlus, Pencil, Trash2 } from "lucide-react";
 import { useState } from "react";
 import { toast } from "sonner";
 
@@ -15,6 +15,7 @@ import {
 } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
+import { StockEditDialog, type StockEditTarget } from "@/components/stock-edit-dialog";
 import {
   Table,
   TableBody,
@@ -41,6 +42,7 @@ export function PahelStockCard() {
   const rows = data?.rows ?? [];
   const receipts = data?.receipts ?? [];
   const [open, setOpen] = useState(false);
+  const [editing, setEditing] = useState<StockEditTarget | null>(null);
   const lowCount = rows.filter((r) => r.is_low).length;
 
   const remove = useMutation({
@@ -54,6 +56,7 @@ export function PahelStockCard() {
 
   return (
     <section className="surface-card mb-4 overflow-hidden">
+      <StockEditDialog target={editing} onClose={() => setEditing(null)} />
       <div className="flex flex-wrap items-center justify-between gap-3 border-b border-border p-3 sm:p-4">
         <div>
           <h2 className="flex items-center gap-2 text-base font-semibold">
@@ -104,7 +107,27 @@ export function PahelStockCard() {
                 <TableCell
                   className={cn("num text-right font-semibold", r.is_low && "text-destructive")}
                 >
-                  {num(r.stock)}
+                  <span className="inline-flex items-center justify-end gap-1">
+                    {num(r.stock)}
+                    <Can resource={RESOURCES.labelOrders} action="update">
+                      <button
+                        type="button"
+                        className="rounded p-0.5 text-muted-foreground opacity-60 hover:bg-muted hover:opacity-100"
+                        aria-label={`Edit Pahel stock of ${r.label_product_short_name}`}
+                        onClick={() =>
+                          setEditing({
+                            shopId: null,
+                            heading: "Pahel stock",
+                            labelProductId: r.label_product_id,
+                            labelName: r.label_product_name,
+                            current: r.stock,
+                          })
+                        }
+                      >
+                        <Pencil className="size-3" />
+                      </button>
+                    </Can>
+                  </span>
                 </TableCell>
                 <TableCell className="num text-right text-muted-foreground">
                   {r.pahel_low_stock_threshold > 0 ? num(r.pahel_low_stock_threshold) : "Not set"}

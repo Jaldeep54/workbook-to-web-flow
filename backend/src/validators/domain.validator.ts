@@ -66,20 +66,53 @@ export const productUpdateSchema = z
     packaging_cost: z.coerce.number().min(0).optional(),
     unit: z.string().trim().max(30).optional(),
     is_active: z.boolean().optional(),
+    /** First day the changed rates apply (price log). Defaults to today. */
+    effective_date: isoDate.optional(),
   })
-  .refine((body) => Object.keys(body).length > 0, "Provide at least one field to update");
+  .refine(
+    (body) => Object.keys(body).some((key) => key !== "effective_date"),
+    "Provide at least one field to update",
+  );
 
 export const productCreateSchema = z.object({
-  key: z.string().trim().min(1).max(40),
+  /** Generated from the name when left out. */
+  key: z.string().trim().min(1).max(40).optional(),
   name: z.string().trim().min(1).max(120),
   short_name: z.string().trim().min(1).max(60),
-  sort_order: z.coerce.number().int().min(0),
+  /** Placed after the last product when left out. */
+  sort_order: z.coerce.number().int().min(0).optional(),
   selling_price: z.coerce.number().min(0).default(0),
   direct_selling_price: z.coerce.number().min(0).optional(),
   production_cost: z.coerce.number().min(0).default(0),
   packaging_cost: z.coerce.number().min(0).default(0),
   unit: z.string().trim().max(30).default(""),
   is_active: z.boolean().default(true),
+  /**
+   * The product's label, created with it so the new product shows up under
+   * Label rates and in label stock like every other product.
+   */
+  label: z
+    .object({
+      labels_per_sheet: z.coerce.number().positive("Labels per sheet must be greater than zero"),
+      sheet_cost: z.coerce.number().min(0),
+    })
+    .optional(),
+  /** Make the product available to every existing shop. */
+  assign_to_all_shops: z.boolean().default(false),
+});
+
+export const labelStockEditSchema = z.object({
+  /** null edits the shared Pahel stock. */
+  shop_id: idString.nullable(),
+  label_product_id: idString,
+  stock: z.coerce.number().finite().min(0, "Stock cannot be negative"),
+  reason: z.string().trim().max(200).nullish(),
+});
+
+export const priceChangeListQuery = z.object({
+  targetType: z.enum(["product", "label"]).optional(),
+  targetId: idString.optional(),
+  limit: z.coerce.number().int().min(1).max(1000).default(300),
 });
 
 export const labelProductCreateSchema = z.object({
@@ -104,8 +137,13 @@ export const labelProductUpdateSchema = z
     sheet_cost: z.coerce.number().min(0).optional(),
     low_stock_threshold: z.coerce.number().int().min(0).optional(),
     pahel_low_stock_threshold: z.coerce.number().int().min(0).optional(),
+    /** First day the changed rates apply (price log). Defaults to today. */
+    effective_date: isoDate.optional(),
   })
-  .refine((body) => Object.keys(body).length > 0, "Provide at least one field to update");
+  .refine(
+    (body) => Object.keys(body).some((key) => key !== "effective_date"),
+    "Provide at least one field to update",
+  );
 
 /* ------------------------------------------------------------------ orders */
 
@@ -203,6 +241,8 @@ export const paymentUpdateSchema = z
     amount: z.coerce.number().min(0).optional(),
     /** Running total of what the shop has actually handed over. */
     amount_received: z.coerce.number().finite().min(0).optional(),
+    /** Discount allowed on the bill; counts towards settling it, but is not cash. */
+    discount: z.coerce.number().finite().min(0).optional(),
     /** Per-bill credit that reduces the balance without changing cash received. */
     money_change_applied: z.coerce.number().finite().min(0).optional(),
   })

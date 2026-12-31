@@ -4,6 +4,7 @@ import { Delivery, Order, Payment, type IDelivery } from "../models/order.model.
 import { setOrderDelivered, setOrderStatus } from "../services/order.service.js";
 import { ApiError } from "../utils/api-error.js";
 import { buildPaginationMeta, created, ok, paginated } from "../utils/api-response.js";
+import { round2 } from "../utils/date.js";
 import { parseListQuery } from "../utils/query.js";
 import { shopIdsForArea, shopRefs, type ShopRef } from "./order.controller.js";
 
@@ -13,16 +14,35 @@ import { shopIdsForArea, shopRefs, type ShopRef } from "./order.controller.js";
  * that's what guarantees the delivery, its payment and the order's status
  * stay consistent, and that the money figures come from one formula.
  */
-function present(delivery: IDelivery, shops: Map<string, ShopRef>, orderNos: Map<string, number>) {
+function present(
+  delivery: IDelivery,
+  shops: Map<string, ShopRef>,
+  orderNos: Map<string, number>,
+  discounts: Map<string, number> = new Map(),
+) {
   const { _id, shop_id, order_id, ...rest } = delivery;
+  const discount = discounts.get(order_id) ?? 0;
   return {
     id: _id,
     shop_id,
     order_id,
     ...rest,
+    /** Discount allowed on this order's bill (see Payments). */
+    discount,
+    /** `profit` less the discount — what this delivery really earned. */
+    net_profit: round2(Number(delivery.profit) - discount),
     shops: shops.get(shop_id) ?? null,
     orders: orderNos.has(order_id) ? { order_no: orderNos.get(order_id)! } : null,
   };
+}
+
+/** Discount allowed per order, keyed by order id. */
+async function discountsByOrder(orderIds: string[]): Promise<Map<string, number>> {
+  const payments = await Payment.find(
+    { order_id: { $in: orderIds }, discount: { $gt: 0 } },
+    { order_id: 1, discount: 1 },
+  ).lean();
+  return new Map(payments.map((p) => [p.order_id, Number(p.discount) || 0]));
 }
 
 async function orderNumbers(orderIds: string[]): Promise<Map<string, number>> {
@@ -56,14 +76,15 @@ export async function listDeliveries(req: Request, res: Response) {
     Delivery.countDocuments(filter),
   ]);
 
-  const [shops, orderNos] = await Promise.all([
+  const [shops, orderNos, discounts] = await Promise.all([
     shopRefs(rows.map((r) => r.shop_id)),
     orderNumbers(rows.map((r) => r.order_id)),
+    discountsByOrder(rows.map((r) => r.order_id)),
   ]);
 
   return paginated(
     res,
-    rows.map((row) => present(row, shops, orderNos)),
+    rows.map((row) => present(row, shops, orderNos, discounts)),
     buildPaginationMeta(page, limit, total),
   );
 }
@@ -71,11 +92,12 @@ export async function listDeliveries(req: Request, res: Response) {
 export async function getDelivery(req: Request, res: Response) {
   const delivery = await Delivery.findById(req.params.id).lean();
   if (!delivery) throw ApiError.notFound("Delivery not found");
-  const [shops, orderNos] = await Promise.all([
+  const [shops, orderNos, discounts] = await Promise.all([
     shopRefs([delivery.shop_id]),
     orderNumbers([delivery.order_id]),
+    discountsByOrder([delivery.order_id]),
   ]);
-  return ok(res, present(delivery, shops, orderNos));
+  return ok(res, present(delivery, shops, orderNos, discounts));
 }
 
 /** Records a delivery for an order — the "New delivery" form. */

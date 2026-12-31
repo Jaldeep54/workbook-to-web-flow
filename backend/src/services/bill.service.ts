@@ -2,7 +2,8 @@ import { Product } from "../models/catalogue.model.js";
 import { Order } from "../models/order.model.js";
 import { Shop } from "../models/shop.model.js";
 import { ApiError } from "../utils/api-error.js";
-import { round2 } from "../utils/date.js";
+import { round2, todayIso } from "../utils/date.js";
+import { loadChangeIndex, rateAsOf } from "./price-history.service.js";
 
 /**
  * Bill (Invoice + Delivery Challan) data.
@@ -66,6 +67,12 @@ export async function buildBills(orderIds: string[]): Promise<BillData[]> {
     { code: 1, shop_name: 1, bill_name: 1, address: 1 },
   ).lean();
   const shopById = new Map(shops.map((s) => [s._id, s]));
+  // Bills show the rate in force on the delivery date, so reprinting an old bill
+  // after a price change still shows what the shop was actually charged.
+  const changes = await loadChangeIndex(
+    "product",
+    products.map((p) => p._id),
+  );
 
   const bills: BillData[] = [];
   for (const order of resolved) {
@@ -77,7 +84,14 @@ export async function buildBills(orderIds: string[]): Promise<BillData[]> {
     const lines = products
       .map((product) => {
         const quantity = qtyByProduct.get(product._id) ?? 0;
-        const pricePerUnit = Number(product.selling_price) || 0;
+        const pricePerUnit =
+          rateAsOf(
+            changes,
+            product._id,
+            "selling_price",
+            Number(product.selling_price) || 0,
+            order.delivery_date ?? todayIso(),
+          ) || 0;
         return {
           itemName: BILL_ITEM_NAME[product.key] ?? product.short_name,
           quantity,

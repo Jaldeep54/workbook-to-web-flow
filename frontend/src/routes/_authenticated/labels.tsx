@@ -1,7 +1,7 @@
 import { createFileRoute } from "@tanstack/react-router";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useMemo, useState } from "react";
-import { AlertTriangle, Download, Plus, Trash2 } from "lucide-react";
+import { AlertTriangle, Download, Pencil, Plus, Trash2 } from "lucide-react";
 import { toast } from "sonner";
 
 import { PageHeader } from "@/components/app-shell";
@@ -14,6 +14,7 @@ import { LabelOrderDialog } from "@/components/label-order-dialog";
 import { LabelOrderSuggestionTab } from "@/components/label-order-suggestion";
 import { PahelStockCard } from "@/components/pahel-stock";
 import { StatCard } from "@/components/stat-card";
+import { StockEditDialog, type StockEditTarget } from "@/components/stock-edit-dialog";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -101,6 +102,8 @@ function StockDashboard({ onOrderSaved }: { onOrderSaved: (orderDate: string) =>
   const [search, setSearch] = useState("");
   /** The shop whose row "Add order" was clicked on — opens the order form. */
   const [orderShopId, setOrderShopId] = useState<string | null>(null);
+  /** The stock cell being corrected, if any. */
+  const [editing, setEditing] = useState<StockEditTarget | null>(null);
 
   // A shop only "needs labels" when an ACTIVE product (one in shop_products) is low — a leftover
   // balance on a product the shop no longer sells never counts, and is always shown as NA.
@@ -257,7 +260,27 @@ function StockDashboard({ onOrderSaved }: { onOrderSaved: (orderDate: string) =>
                         key={lp.id}
                         className={cn("num text-right", low && "font-semibold text-destructive")}
                       >
-                        {num(cell.value)}
+                        <span className="inline-flex items-center justify-end gap-1">
+                          {num(cell.value)}
+                          <Can resource={RESOURCES.labelOrders} action="update">
+                            <button
+                              type="button"
+                              className="rounded p-0.5 text-muted-foreground opacity-60 hover:bg-muted hover:opacity-100"
+                              aria-label={`Edit ${lp.short_name} stock for ${s.shopName}`}
+                              onClick={() =>
+                                setEditing({
+                                  shopId: s.shopId,
+                                  heading: s.shopName,
+                                  labelProductId: lp.id,
+                                  labelName: lp.name,
+                                  current: cell.value,
+                                })
+                              }
+                            >
+                              <Pencil className="size-3" />
+                            </button>
+                          </Can>
+                        </span>
                       </TableCell>
                     );
                   })}
@@ -280,6 +303,8 @@ function StockDashboard({ onOrderSaved }: { onOrderSaved: (orderDate: string) =>
         </div>
         <DataPagination pagination={pagination} noun="shops" />
       </div>
+
+      <StockEditDialog target={editing} onClose={() => setEditing(null)} />
 
       <LabelOrderDialog
         open={!!orderShopId}

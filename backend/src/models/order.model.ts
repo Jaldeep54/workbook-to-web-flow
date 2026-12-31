@@ -167,6 +167,12 @@ export interface IPayment {
    */
   amount_received: number;
   /**
+   * Discount allowed on this bill (e.g. bill 6000, received 5500, discount 500
+   * settles it in full). Not cash, so it never counts as money received, but it
+   * is deducted from the profit of the month the order was delivered.
+   */
+  discount: number;
+  /**
    * Money Change: the extra cash handed over beyond the bill, i.e.
    * `max(0, amount_received − amount)` — bill 570, received 590 → 20. Always
    * derived from the two figures above; stored so reports can read it directly.
@@ -176,22 +182,35 @@ export interface IPayment {
   updated_at?: Date;
 }
 
-/** Extra cash paid beyond the bill — never negative. */
-export function moneyChangeFor(amount: number, amountReceived: number): number {
-  return round2(Math.max(0, (Number(amountReceived) || 0) - (Number(amount) || 0)));
+/** The bill less any discount — what the shop actually has to pay. Never negative. */
+export function payableFor(amount: number, discount = 0): number {
+  return round2(Math.max(0, (Number(amount) || 0) - (Number(discount) || 0)));
 }
 
-/** What the shop still owes on the bill — never negative. */
-export function balanceFor(amount: number, amountReceived: number): number {
-  return round2(Math.max(0, (Number(amount) || 0) - (Number(amountReceived) || 0)));
+/** Extra cash paid beyond what was payable — never negative. */
+export function moneyChangeFor(amount: number, amountReceived: number, discount = 0): number {
+  return round2(Math.max(0, (Number(amountReceived) || 0) - payableFor(amount, discount)));
 }
 
-/** A payment's status is derived from the cash received, never chosen independently. */
-export function derivePaymentStatus(amount: number, amountReceived: number): PaymentStatus {
+/** What the shop still owes on the bill after cash and discount — never negative. */
+export function balanceFor(amount: number, amountReceived: number, discount = 0): number {
+  return round2(Math.max(0, payableFor(amount, discount) - (Number(amountReceived) || 0)));
+}
+
+/**
+ * A payment's status is derived from the cash received and the discount, never
+ * chosen independently: cash + discount covering the bill settles it in full.
+ */
+export function derivePaymentStatus(
+  amount: number,
+  amountReceived: number,
+  discount = 0,
+): PaymentStatus {
   const due = Number(amount) || 0;
   const paid = Number(amountReceived) || 0;
-  if (paid <= 0) return "Pending";
-  if (paid >= due) return "Received";
+  const credit = Number(discount) || 0;
+  if (paid + credit <= 0) return "Pending";
+  if (paid + credit >= due) return "Received";
   return "Partial";
 }
 
@@ -209,6 +228,7 @@ const paymentSchema = new Schema<IPayment>(
     expected_collection_date: { type: String, default: null, match: ISO_DATE_MATCH },
     amount: { type: Number, default: 0, min: 0 },
     amount_received: { type: Number, default: 0, min: 0 },
+    discount: { type: Number, default: 0, min: 0 },
     money_change_applied: { type: Number, default: 0, min: 0 },
   },
   schemaOptions(),
@@ -221,8 +241,9 @@ paymentSchema.index({ collected_by_user_id: 1 });
 
 /** Keeps `status` and Money Change aligned with the bill and the cash received. */
 paymentSchema.pre("validate", function syncStatus(next) {
-  this.status = derivePaymentStatus(this.amount, this.amount_received);
-  this.money_change_applied = moneyChangeFor(this.amount, this.amount_received);
+  this.discount = Math.min(Number(this.discount) || 0, Number(this.amount) || 0);
+  this.status = derivePaymentStatus(this.amount, this.amount_received, this.discount);
+  this.money_change_applied = moneyChangeFor(this.amount, this.amount_received, this.discount);
   next();
 });
 

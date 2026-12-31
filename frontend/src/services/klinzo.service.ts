@@ -96,14 +96,46 @@ export const shopAreasApi = {
 
 /* --------------------------------------------------------------- catalogue */
 
+/** One line of the price log under Rates & settings. */
+export type PriceChange = {
+  id: string;
+  target_type: "product" | "label";
+  target_id: string;
+  target_name: string;
+  field: string;
+  old_value: number;
+  new_value: number;
+  /** First day the new rate applies. */
+  effective_date: string;
+  changed_by: string | null;
+  created_at: string;
+};
+
+export type NewProductInput = {
+  name: string;
+  short_name: string;
+  unit: string;
+  selling_price: number;
+  direct_selling_price: number;
+  production_cost: number;
+  packaging_cost: number;
+  label: { labels_per_sheet: number; sheet_cost: number };
+  assign_to_all_shops: boolean;
+};
+
 export const productsApi = {
   list: () => api.get<Product[]>("/products"),
-  update: (id: string, payload: Partial<Product>) => api.patch<Product>(`/products/${id}`, payload),
+  create: (payload: NewProductInput) => api.post<Product>("/products", payload),
+  /** `effective_date` is when the changed rates start to apply (logged in the price history). */
+  update: (id: string, payload: Partial<Product> & { effective_date?: string }) =>
+    api.patch<Product>(`/products/${id}`, payload),
+  priceChanges: (params?: { targetType?: "product" | "label"; targetId?: string }) =>
+    api.get<PriceChange[]>("/products/price-changes", params),
 };
 
 export const labelProductsApi = {
   list: () => api.get<LabelProduct[]>("/label-products"),
-  update: (id: string, payload: Partial<LabelProduct>) =>
+  update: (id: string, payload: Partial<LabelProduct> & { effective_date?: string }) =>
     api.patch<LabelProduct>(`/label-products/${id}`, payload),
 };
 
@@ -175,6 +207,10 @@ export type DeliveryRecord = {
   production_cost: number;
   total_fixed_cost: number;
   profit: number;
+  /** Discount allowed on this order's bill (Payments) — deducted from `profit`. */
+  discount?: number;
+  /** `profit` less the discount. */
+  net_profit?: number;
   shops: ShopRef;
   orders: { order_no: number } | null;
   delivery_lines: Array<{ product_id: string; qty: number }>;
@@ -211,6 +247,8 @@ export type PaymentRecord = {
   expected_collection_date?: string | null;
   amount: number;
   amount_received: number;
+  /** Discount allowed on the bill; settles part of it without being cash. */
+  discount?: number;
   money_change_applied: number;
   balance: number;
   shops: ShopRef;
@@ -249,6 +287,7 @@ export const paymentsApi = {
       collected_date?: string | null;
       expected_collection_date?: string | null;
       amount_received?: number;
+      discount?: number;
       money_change_applied?: number;
     },
   ) => api.patch<PaymentRecord>(`/payments/${id}`, payload),
@@ -361,6 +400,17 @@ export type PahelReceipt = {
 
 export const labelStockApi = {
   stock: () => api.get<LabelStockRow[]>("/labels/stock"),
+  /** Sets a stock figure; `shop_id: null` edits the shared Pahel stock. */
+  edit: (payload: {
+    shop_id: string | null;
+    label_product_id: string;
+    stock: number;
+    reason?: string | null;
+  }) =>
+    api.put<{ previous_stock: number; new_stock: number; delta: number }>(
+      "/labels/stock",
+      payload,
+    ),
   pahel: () => api.get<{ rows: PahelStockRow[]; receipts: PahelReceipt[] }>("/labels/pahel"),
   addPahelReceipt: (payload: {
     received_date: string;
@@ -449,6 +499,8 @@ export type DashboardSummary = {
   paymentCount: number;
   paymentsReceived: number;
   paymentsPending: number;
+  /** Discounts allowed on bills delivered in the period; deducted from profit. */
+  totalDiscount?: number;
   variableCost: number;
   labelOrderCount: number;
   labelByProduct: Record<string, number>;
@@ -556,6 +608,8 @@ export type ShopHistory = {
     /** What the order is worth; `amount_received` is what has come in so far. */
     amount: number;
     amount_received: number;
+    /** Discount allowed on the bill; deducted from profit. */
+    discount?: number;
     money_change_applied?: number;
   }>;
 };

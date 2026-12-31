@@ -9,6 +9,7 @@ import {
   labelStock,
   labelStockSummary,
   pahelStock,
+  setLabelStock,
 } from "../services/label-stock.service.js";
 import { nextOrderNo } from "../services/order.service.js";
 import { ApiError } from "../utils/api-error.js";
@@ -167,6 +168,24 @@ export async function getLabelStockSummary(_req: Request, res: Response) {
 export async function getLabelSuggestions(req: Request, res: Response) {
   const historyMonths = Number(req.query.historyMonths) || 3;
   return ok(res, await labelOrderSuggestions(historyMonths));
+}
+
+/** Edit a stock figure (a shop's, or the shared Pahel stock when `shop_id` is null). */
+export async function updateLabelStock(req: Request, res: Response) {
+  const body = req.body as {
+    shop_id: string | null;
+    label_product_id: string;
+    stock: number;
+    reason?: string | null;
+  };
+  const result = await setLabelStock({
+    shopId: body.shop_id,
+    labelProductId: body.label_product_id,
+    stock: body.stock,
+    reason: body.reason,
+    actorName: req.user?.fullName ?? null,
+  });
+  return ok(res, result);
 }
 
 /* ------------------------------------------------------------- pahel stock */

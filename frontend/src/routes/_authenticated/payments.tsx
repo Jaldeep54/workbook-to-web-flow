@@ -83,6 +83,7 @@ type RowProps = {
 
 type PaymentPatch = {
   amount_received?: number;
+  discount?: number;
   collected_by_user_id?: string | null;
   collected_date?: string | null;
   expected_collection_date?: string | null;
@@ -196,6 +197,7 @@ export function PaymentsPage({
       id: string;
       patch: {
         amount_received?: number;
+        discount?: number;
         collected_by_user_id?: string | null;
         collected_date?: string | null;
         expected_collection_date?: string | null;
@@ -299,6 +301,7 @@ export function PaymentsPage({
                     "Order no": p.orders?.order_no ?? "",
                     "Bill amount": p.amount,
                     Received: p.amount_received,
+                    Discount: p.discount ?? 0,
                     "Money Change": p.money_change_applied,
                     "Balance due": p.balance,
                     Status: p.status ?? "",
@@ -383,6 +386,9 @@ export function PaymentsPage({
                 <TableHead className="text-right">Order</TableHead>
                 <TableHead className="whitespace-nowrap text-right">Bill amount</TableHead>
                 <TableHead className="text-right">Received</TableHead>
+                <TableHead className="text-right" title="Allowed off the bill — counts as paid, but is not cash">
+                  Discount
+                </TableHead>
                 <TableHead className="text-right">Money Change</TableHead>
                 <TableHead className="text-right">Balance</TableHead>
                 <TableHead
@@ -419,14 +425,14 @@ export function PaymentsPage({
             <TableBody>
               {isLoading && (
                 <TableRow>
-                  <TableCell colSpan={12} className="py-10 text-center text-muted-foreground">
+                  <TableCell colSpan={13} className="py-10 text-center text-muted-foreground">
                     Loading payments…
                   </TableCell>
                 </TableRow>
               )}
               {!isLoading && filtered.length === 0 && (
                 <TableRow>
-                  <TableCell colSpan={12} className="py-12 text-center text-muted-foreground">
+                  <TableCell colSpan={13} className="py-12 text-center text-muted-foreground">
                     {emptyMessage}
                   </TableCell>
                 </TableRow>
@@ -471,6 +477,7 @@ export function PaymentsPage({
 /** The editable parts of one payment, held as text until the entry is submitted. */
 type Draft = {
   received: string;
+  discount: string;
   moneyChange: string;
   collectorId: string | null;
   collectedDate: string;
@@ -481,6 +488,7 @@ const asText = (n: number | null | undefined) => (Number(n) ? String(Number(n)) 
 
 const draftFrom = (p: PaymentRecord): Draft => ({
   received: asText(p.amount_received),
+  discount: asText(p.discount),
   moneyChange: asText(p.money_change_applied),
   collectorId: p.collected_by_user_id ?? null,
   collectedDate: p.collected_date ?? "",
@@ -501,6 +509,7 @@ function usePaymentDraft({ payment, canUpdate, onSave }: RowProps) {
     [
       payment.id,
       payment.amount_received,
+      payment.discount,
       payment.money_change_applied,
       payment.collected_by_user_id,
       payment.collected_date,
@@ -513,9 +522,11 @@ function usePaymentDraft({ payment, canUpdate, onSave }: RowProps) {
   const set = (patch: Partial<Draft>) => setDraft((d) => ({ ...d, ...patch }));
   const num = (text: string) => (text.trim() === "" ? 0 : Number(text));
   const receivedChanged = num(draft.received) !== num(initial.received);
+  const discountChanged = num(draft.discount) !== num(initial.discount);
   const moneyChangeChanged = num(draft.moneyChange) !== num(initial.moneyChange);
   const dirty =
     receivedChanged ||
+    discountChanged ||
     moneyChangeChanged ||
     draft.collectorId !== initial.collectorId ||
     draft.collectedDate !== initial.collectedDate ||
@@ -525,8 +536,17 @@ function usePaymentDraft({ payment, canUpdate, onSave }: RowProps) {
     if (!canUpdate || !dirty) return;
     const received = num(draft.received);
     const change = num(draft.moneyChange);
+    const discount = num(draft.discount);
     if (!Number.isFinite(received) || received < 0) {
       toast.error("Enter the amount received as a number");
+      return;
+    }
+    if (!Number.isFinite(discount) || discount < 0) {
+      toast.error("Enter the discount as a number");
+      return;
+    }
+    if (discount > Number(payment.amount)) {
+      toast.error("The discount cannot be more than the bill amount");
       return;
     }
     if (!Number.isFinite(change) || change < 0) {
@@ -538,6 +558,7 @@ function usePaymentDraft({ payment, canUpdate, onSave }: RowProps) {
     // Money Change means "the whole bill plus this much arrived", so on its own
     // it sets Received too; a typed Received amount otherwise wins and the
     // Money Change is worked out from it.
+    if (discountChanged) patch.discount = discount;
     if (moneyChangeChanged && !receivedChanged) patch.money_change_applied = change;
     else if (receivedChanged) patch.amount_received = received;
     if (draft.collectorId !== initial.collectorId) patch.collected_by_user_id = draft.collectorId;
@@ -558,7 +579,7 @@ type DraftApi = ReturnType<typeof usePaymentDraft>;
 function numberBox(
   props: RowProps,
   api: DraftApi,
-  field: "received" | "moneyChange",
+  field: "received" | "discount" | "moneyChange",
   label: string,
   title?: string,
 ) {
@@ -593,7 +614,9 @@ function ReceivedControl({
   className?: string;
 }) {
   const { payment, canUpdate, saving } = props;
-  const settledInDraft = Number(api.draft.received) >= Number(payment.amount);
+  const discountInDraft = Number(api.draft.discount) || 0;
+  const payable = Math.max(0, Number(payment.amount) - discountInDraft);
+  const settledInDraft = Number(api.draft.received) >= payable;
   return (
     <div className={cn("flex items-center gap-1.5", className)}>
       {numberBox(props, api, "received", `Amount received from ${payment.shops?.shop_name ?? "shop"}`)}
@@ -605,12 +628,23 @@ function ReceivedControl({
           aria-label={`Fill ${payment.shops?.shop_name ?? "this bill"} as paid in full`}
           title="Fill in the full bill amount"
           disabled={saving}
-          onClick={() => api.set({ received: String(payment.amount), moneyChange: "" })}
+          onClick={() => api.set({ received: String(payable), moneyChange: "" })}
         >
           <CheckCircle2 className="size-4" />
         </Button>
       )}
     </div>
+  );
+}
+
+/** Discount allowed on the bill: e.g. bill 6000, received 5500, discount 500 → paid in full. */
+function DiscountControl({ props, api }: { props: RowProps; api: DraftApi }) {
+  return numberBox(
+    props,
+    api,
+    "discount",
+    `Discount on ${props.payment.shops?.shop_name ?? "shop"} bill`,
+    "Amount allowed off the bill. Counts towards paying it off and is deducted from that month's profit.",
   );
 }
 
@@ -767,6 +801,9 @@ function PaymentTableRow(props: RowProps) {
         <ReceivedControl props={props} api={api} className="justify-end" />
       </TableCell>
       <TableCell>
+        <DiscountControl props={props} api={api} />
+      </TableCell>
+      <TableCell>
         <MoneyChangeControl props={props} api={api} />
       </TableCell>
       <TableCell
@@ -826,6 +863,9 @@ function PaymentCardItem(props: RowProps) {
       </RecordField>
       <RecordField label="Received">
         <ReceivedControl props={props} api={api} className="justify-end" />
+      </RecordField>
+      <RecordField label="Discount">
+        <DiscountControl props={props} api={api} />
       </RecordField>
       <RecordField label="Money Change">
         <MoneyChangeControl props={props} api={api} />

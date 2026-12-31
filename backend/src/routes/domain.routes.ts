@@ -40,6 +40,7 @@ import {
   labelOrderBulkSchema,
   labelOrderCreateSchema,
   labelProductCreateSchema,
+  labelStockEditSchema,
   labelProductUpdateSchema,
   labelSuggestionQuery,
   makePaymentSchema,
@@ -53,6 +54,7 @@ import {
   paymentUpdateSchema,
   pahelReceiptSchema,
   payoutSchema,
+  priceChangeListQuery,
   productCreateSchema,
   productUpdateSchema,
   routePlanCreateSchema,
@@ -245,6 +247,13 @@ productRouter.delete(
   authorize(RESOURCES.products, "delete"),
   validate({ params: idParam }),
   asyncHandler(catalogue.deleteProduct),
+);
+
+productRouter.get(
+  "/price-changes",
+  authorize(RESOURCES.products, "view"),
+  validate({ query: priceChangeListQuery }),
+  asyncHandler(catalogue.listPriceChanges),
 );
 
 export const labelProductRouter = Router();
@@ -482,6 +491,12 @@ labelOrderRouter.delete(
 export const labelStockRouter = Router();
 
 labelStockRouter.get("/stock", authorize(RESOURCES.labelStock, "view"), asyncHandler(labels.getLabelStock));
+labelStockRouter.put(
+  "/stock",
+  authorize(RESOURCES.labelOrders, "update"),
+  validate({ body: labelStockEditSchema }),
+  asyncHandler(labels.updateLabelStock),
+);
 labelStockRouter.get(
   "/stock-summary",
   authorize(RESOURCES.labelStock, "view"),

@@ -158,7 +158,9 @@ function DeliveriesPage() {
   });
 
   const totalSales = deliveries.reduce((a, d) => a + Number(d.total_sales), 0);
-  const totalProfit = deliveries.reduce((a, d) => a + Number(d.profit), 0);
+  // Profit after any discount allowed on the bill (see Payments).
+  const profitOf = (d: (typeof deliveries)[number]) => Number(d.net_profit ?? d.profit);
+  const totalProfit = deliveries.reduce((a, d) => a + profitOf(d), 0);
   const totalCost = deliveries.reduce((a, d) => a + Number(d.total_fixed_cost), 0);
 
   return (
@@ -207,7 +209,8 @@ function DeliveriesPage() {
                     "Jar & can cost": d.packaging_cost,
                     "Production cost": d.production_cost,
                     "Total fixed cost": d.total_fixed_cost,
-                    Profit: d.profit,
+                    Discount: d.discount ?? 0,
+                    Profit: profitOf(d),
                   })),
                 )
               }
@@ -352,9 +355,10 @@ function DeliveriesPage() {
                   <TableCell className="num text-right">{inr(d.packaging_cost)}</TableCell>
                   <TableCell className="num text-right">{inr(d.production_cost)}</TableCell>
                   <TableCell
-                    className={`num text-right font-semibold ${Number(d.profit) >= 0 ? "text-success" : "text-destructive"}`}
+                    className={`num text-right font-semibold ${profitOf(d) >= 0 ? "text-success" : "text-destructive"}`}
+                    title={d.discount ? `After ${inr(d.discount)} discount` : undefined}
                   >
-                    {inr(d.profit)}
+                    {inr(profitOf(d))}
                   </TableCell>
                 </TableRow>
               ))}
@@ -392,10 +396,10 @@ function DeliveriesPage() {
               <RecordField label="Profit">
                 <span
                   className={`num font-semibold ${
-                    Number(d.profit) >= 0 ? "text-success" : "text-destructive"
+                    profitOf(d) >= 0 ? "text-success" : "text-destructive"
                   }`}
                 >
-                  {inr(d.profit)}
+                  {inr(profitOf(d))}
                 </span>
               </RecordField>
             </RecordCard>

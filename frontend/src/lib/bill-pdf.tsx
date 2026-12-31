@@ -346,7 +346,7 @@ function BillDocumentHalf({
   bill,
   logoSrc,
 }: {
-  title: "INVOICE" | "DELIVERY CHALLAN";
+  title: "INVOICE" | "DELIVERY CHALLAN" | "BILL BOOK COPY";
   bill: BillData;
   logoSrc: LogoSource | null;
 }) {
@@ -368,6 +368,34 @@ function BillDocumentHalf({
         <TermsBox />
       </View>
     </View>
+  );
+}
+
+/**
+ * The bill book: one copy of each shop's bill, two to an A4 page (top and
+ * bottom half, split at 148.5mm), so 9 shops make 5 pages. An odd last bill
+ * leaves the bottom half empty.
+ */
+export function BillBookDocument({
+  bills,
+  logoSrc,
+}: {
+  bills: BillData[];
+  logoSrc: LogoSource | null;
+}) {
+  const pages: BillData[][] = [];
+  for (let i = 0; i < bills.length; i += 2) pages.push(bills.slice(i, i + 2));
+
+  return (
+    <Document>
+      {pages.map(([top, bottom]) => (
+        <Page key={top.orderId} size="A4" style={styles.page}>
+          <BillDocumentHalf title="BILL BOOK COPY" bill={top} logoSrc={logoSrc} />
+          {bottom ? <BillDocumentHalf title="BILL BOOK COPY" bill={bottom} logoSrc={logoSrc} /> : null}
+          <View style={styles.dashedDivider} />
+        </Page>
+      ))}
+    </Document>
   );
 }
 

@@ -12,6 +12,7 @@ import {
 import { ApiError } from "../utils/api-error.js";
 import { round2, todayIso } from "../utils/date.js";
 import { labelCostByProduct } from "./catalogue.service.js";
+import { loadChangeIndex, rateAsOf } from "./price-history.service.js";
 
 /**
  * Order lifecycle — the MongoDB port of `set_order_delivered()` and
@@ -41,14 +42,23 @@ export type DeliveryTotals = {
   profit: number;
 };
 
+/**
+ * `asOf` is the delivery date: rates are taken as they stood on that day (see
+ * price-history.service.ts), so editing a rate for the future — or correcting
+ * one from a past date — never silently re-prices deliveries outside its range.
+ */
 export async function computeOrderTotals(
   lines: Array<{ product_id: string; qty: number }>,
+  asOf?: string | null,
 ): Promise<DeliveryTotals> {
   const productIds = lines.map((l) => l.product_id);
-  const [products, labelCosts] = await Promise.all([
+  const [products, labelCosts, changes] = await Promise.all([
     Product.find({ _id: { $in: productIds } }).lean(),
-    labelCostByProduct(),
+    labelCostByProduct(asOf),
+    asOf ? loadChangeIndex("product", productIds) : Promise.resolve(new Map()),
   ]);
+  const rate = (productId: string, field: string, current: number) =>
+    rateAsOf(changes, productId, field, Number(current), asOf);
   const productById = new Map(products.map((p) => [p._id, p]));
 
   let total_qty = 0;
@@ -63,10 +73,10 @@ export async function computeOrderTotals(
     const qty = Number(line.qty) || 0;
     if (!qty) continue;
     total_qty += qty;
-    total_sales += qty * Number(product.selling_price);
+    total_sales += qty * rate(product._id, "selling_price", product.selling_price);
     labelling_cost += qty * (labelCosts.get(product._id) ?? 0);
-    packaging_cost += qty * Number(product.packaging_cost);
-    production_cost += qty * Number(product.production_cost);
+    packaging_cost += qty * rate(product._id, "packaging_cost", product.packaging_cost);
+    production_cost += qty * rate(product._id, "production_cost", product.production_cost);
   }
 
   const total_fixed_cost = production_cost + packaging_cost + labelling_cost;
@@ -122,7 +132,7 @@ export async function setOrderDelivered(
   const order = await Order.findById(orderId).lean();
   if (!order) throw ApiError.notFound("Order not found");
 
-  const totals = await computeOrderTotals(order.order_lines ?? []);
+  const totals = await computeOrderTotals(order.order_lines ?? [], deliveryDate);
   const lines = (order.order_lines ?? [])
     .filter((l) => Number(l.qty) > 0)
     .map((l) => ({ product_id: l.product_id, qty: Number(l.qty) }));
@@ -152,6 +162,8 @@ export async function setOrderDelivered(
     // stops claiming to be Received.
     const received = Number(existingPayment.amount_received) || 0;
     const amount = existingPayment.status === "Received" ? existingPayment.amount : totals.total_sales;
+    // A discount already allowed stays on the bill (capped at the new amount).
+    const discount = Math.min(Number(existingPayment.discount) || 0, amount);
     await Payment.updateOne(
       { order_id: orderId },
       {
@@ -159,8 +171,9 @@ export async function setOrderDelivered(
           shop_id: order.shop_id,
           amount,
           amount_received: received,
-          status: derivePaymentStatus(amount, received),
-          money_change_applied: moneyChangeFor(amount, received),
+          discount,
+          status: derivePaymentStatus(amount, received, discount),
+          money_change_applied: moneyChangeFor(amount, received, discount),
         },
       },
     );

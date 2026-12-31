@@ -30,6 +30,23 @@ function toBillData(payload: BillPayload): BillData {
   };
 }
 
+/**
+ * Downloads the "Bill book copy": one bill per shop, two to a page, in the order
+ * the orders were selected — the single copy that is filed in the bill book.
+ */
+export async function downloadBillBook(orderIds: string[]): Promise<void> {
+  if (orderIds.length === 0) throw new Error("Select at least one order");
+
+  const bills = (await billsApi.generate(orderIds)).map(toBillData);
+
+  const [{ pdf }, { BillBookDocument }] = await Promise.all([
+    import("@react-pdf/renderer"),
+    import("./bill-pdf"),
+  ]);
+  const blob = await pdf(<BillBookDocument bills={bills} logoSrc={LOGO_URL} />).toBlob();
+  downloadBlob(`klinzo-bill-book-${bills[0].deliveryDateRaw || "undated"}.pdf`, blob);
+}
+
 /** Fetches the bill data for the given orders and downloads one PDF for them. */
 export async function downloadBills(orderIds: string[]): Promise<void> {
   if (orderIds.length === 0) throw new Error("Select at least one order");

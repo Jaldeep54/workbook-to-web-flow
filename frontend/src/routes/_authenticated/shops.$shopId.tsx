@@ -94,6 +94,8 @@ type HistoryPayment = {
   collected_by: string | null;
   collected_date: string | null;
   amount: number;
+  /** Discount allowed on the bill; deducted from profit. */
+  discount?: number;
 };
 
 /** Every mutation on this page can move the numbers everywhere else in the app. */
@@ -198,7 +200,9 @@ function ShopDetail() {
     (a, p) => a + Number(p.amount_received ?? 0),
     0,
   );
-  const profit = (history.data?.deliveries ?? []).reduce((a, d) => a + Number(d.profit), 0);
+  const profit =
+    (history.data?.deliveries ?? []).reduce((a, d) => a + Number(d.profit), 0) -
+    (history.data?.payments ?? []).reduce((a, p) => a + Number(p.discount ?? 0), 0);
   const shopStock = stock.filter((r) => r.shop_id === shopId);
 
   const qtyFor = (order: HistoryOrder, productId: string) =>

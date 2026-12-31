@@ -1,6 +1,6 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useMemo, useState } from "react";
-import { Download, FileText, Route as RouteIcon, Send } from "lucide-react";
+import { BookOpen, Download, FileText, Route as RouteIcon, Send } from "lucide-react";
 import { toast } from "sonner";
 
 import { PageHeader } from "@/components/app-shell";
@@ -32,7 +32,7 @@ import { RESOURCES, usePermissions } from "@/hooks/usePermissions";
 import { ordersApi } from "@/services/klinzo.service";
 import { productsQuery, shopsQuery } from "@/lib/queries";
 import { deliverySheetQuery, deliveryDueDatesQuery } from "@/lib/records";
-import { downloadBills } from "@/lib/generate-bill";
+import { downloadBillBook, downloadBills } from "@/lib/generate-bill";
 import { ORDER_STATUSES, currentFinancialYear, currentMonth, monthKey } from "@/lib/domain";
 import { dateLabel, num, todayISO } from "@/lib/format";
 import { downloadCsv } from "@/lib/export";
@@ -93,6 +93,12 @@ export function DeliverySheetPage({
   const generateAllBills = useMutation({
     mutationFn: () => downloadBillPdf(orderIds.filter((id) => selected.has(id))),
     onSuccess: () => toast.success("Bills downloaded"),
+    onError: (e: Error) => toast.error(e.message),
+  });
+
+  const generateBillBook = useMutation({
+    mutationFn: () => downloadBillBook(orderIds.filter((id) => selected.has(id))),
+    onSuccess: () => toast.success("Bill book copy downloaded"),
     onError: (e: Error) => toast.error(e.message),
   });
 
@@ -228,6 +234,17 @@ export function DeliverySheetPage({
                 onClick={() => generateAllBills.mutate()}
               >
                 <Send className="size-4" /> Generate all bills
+                {selectedCount > 0 ? ` (${selectedCount})` : ""}
+              </Button>
+            )}
+            {canGenerateBills && (
+              <Button
+                variant="outline"
+                disabled={selectedCount === 0 || generateBillBook.isPending}
+                onClick={() => generateBillBook.mutate()}
+                title="One bill per shop, two to a page — for the bill book"
+              >
+                <BookOpen className="size-4" /> Bill book copy
                 {selectedCount > 0 ? ` (${selectedCount})` : ""}
               </Button>
             )}

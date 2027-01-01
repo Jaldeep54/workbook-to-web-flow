@@ -1,8 +1,11 @@
 import request from "supertest";
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 
+import { env } from "../src/config/env.js";
+import { fetchRoadMatrix } from "../src/services/road-distance.service.js";
 import {
   haversineKm,
+  matrixPathKm,
   optimizeRoute,
   pathLengthKm,
   type Coordinate,
@@ -65,6 +68,110 @@ describe("Route optimizer", () => {
     expect(optimizeRoute(GODOWN, [])).toEqual([]);
     expect(optimizeRoute(GODOWN, [at(21.2, 72.8)])).toEqual([0]);
     expect(haversineKm(GODOWN, GODOWN)).toBe(0);
+  });
+});
+
+describe("Road-distance routing", () => {
+  const at = (latitude: number, longitude: number): Coordinate => ({ latitude, longitude });
+
+  it("ranks by the supplied road matrix, not the straight line", () => {
+    // Straight-line, A is nearest. By road A is far (a detour) and B is near.
+    const stops = [at(21.171, 72.83), at(21.18, 72.83)];
+    const matrix = {
+      fromStart: [30, 2],
+      between: [
+        [0, 1],
+        [1, 0],
+      ],
+    };
+    expect(optimizeRoute(GODOWN, stops)).toEqual([0, 1]);
+    const order = optimizeRoute(GODOWN, stops, matrix);
+    expect(order).toEqual([1, 0]);
+    expect(matrixPathKm(matrix, order)).toBe(3);
+  });
+
+  describe("Google Routes client", () => {
+    afterEach(() => {
+      vi.unstubAllGlobals();
+      env.GOOGLE_MAPS_SERVER_KEY = undefined;
+    });
+
+    const stops = [at(21.18, 72.83), at(21.19, 72.84), at(21.2, 72.85)];
+    const element = (originIndex: number, destinationIndex: number, meters: number) => ({
+      originIndex,
+      destinationIndex,
+      distanceMeters: meters,
+      duration: `${meters / 10}s`,
+      condition: "ROUTE_EXISTS",
+    });
+
+    it("returns null without a key and never calls Google", async () => {
+      // A developer's real key in .env must not leak into this test.
+      env.GOOGLE_MAPS_SERVER_KEY = undefined;
+      const fetchMock = vi.fn();
+      vi.stubGlobal("fetch", fetchMock);
+      expect(await fetchRoadMatrix(GODOWN, stops)).toBeNull();
+      expect(fetchMock).not.toHaveBeenCalled();
+    });
+
+    it("builds a km/minute matrix and fills unroutable cells from the straight line", async () => {
+      env.GOOGLE_MAPS_SERVER_KEY = "test-key";
+      const elements = [];
+      for (let o = 0; o < 4; o++) {
+        for (let d = 0; d < 4; d++) {
+          if (o === d) continue;
+          // Leave origin 0 → destination 3 without a road.
+          if (o === 0 && d === 3) {
+            elements.push({ originIndex: o, destinationIndex: d, condition: "ROUTE_NOT_FOUND" });
+          } else {
+            elements.push(element(o, d, 6000));
+          }
+        }
+      }
+      const fetchMock = vi.fn(async () => new Response(JSON.stringify(elements), { status: 200 }));
+      vi.stubGlobal("fetch", fetchMock);
+
+      const road = await fetchRoadMatrix(GODOWN, stops);
+      expect(fetchMock).toHaveBeenCalledTimes(1);
+      const [, init] = fetchMock.mock.calls[0] as unknown as [string, RequestInit];
+      expect((init.headers as Record<string, string>)["X-Goog-Api-Key"]).toBe("test-key");
+
+      expect(road).not.toBeNull();
+      expect(road!.distance.fromStart[0]).toBe(6);
+      expect(road!.duration.fromStart[0]).toBe(10);
+      expect(road!.distance.between[0][1]).toBe(6);
+      // The unroutable godown → stop 3 cell became the straight-line distance.
+      expect(road!.partial).toBe(true);
+      expect(road!.distance.fromStart[2]).toBeCloseTo(haversineKm(GODOWN, stops[2]), 6);
+    });
+
+    it("splits large sets into several requests under Google's 625-element cap", async () => {
+      env.GOOGLE_MAPS_SERVER_KEY = "test-key";
+      const many = Array.from({ length: 30 }, (_, i) => at(21.1 + i * 0.001, 72.8));
+      const fetchMock = vi.fn(async (_url: string, init: RequestInit) => {
+        const body = JSON.parse(String(init.body));
+        const elements = [];
+        for (let o = 0; o < body.origins.length; o++) {
+          for (let d = 0; d < body.destinations.length; d++) {
+            expect(body.origins.length * body.destinations.length).toBeLessThanOrEqual(625);
+            elements.push(element(o, d, 1000));
+          }
+        }
+        return new Response(JSON.stringify(elements), { status: 200 });
+      });
+      vi.stubGlobal("fetch", fetchMock);
+
+      const road = await fetchRoadMatrix(GODOWN, many);
+      expect(fetchMock.mock.calls.length).toBeGreaterThan(1);
+      expect(road!.partial).toBe(false);
+      expect(road!.distance.between[29][0]).toBe(1);
+    });
+
+    it("falls back (null) when Google errors", async () => {
+      env.GOOGLE_MAPS_SERVER_KEY = "test-key";
+      vi.stubGlobal("fetch", vi.fn(async () => new Response("denied", { status: 403 })));
+      expect(await fetchRoadMatrix(GODOWN, stops)).toBeNull();
+    });
   });
 });
 

@@ -36,6 +36,8 @@ export interface IRouteStop {
   total_qty: number;
   /** Straight-line km from the previous stop (the godown for stop 1). */
   distance_from_previous_km: number;
+  /** Drive minutes from the previous stop; null when only straight-line data was available. */
+  duration_from_previous_min: number | null;
   /** Set when the driver taps OK on the shared link. */
   completed_at: Date | null;
 }
@@ -55,6 +57,10 @@ export interface IRoutePlan {
   godown: IGodown;
   stops: IRouteStop[];
   total_distance_km: number;
+  /** Total drive minutes; null for plans made on straight-line distance. */
+  total_duration_min: number | null;
+  /** What the route was optimised on: real roads (Google) or the straight line. */
+  distance_source: "road" | "straight";
   /** "Closed" plans stay visible to the office but the link stops working. */
   status: RoutePlanStatus;
   expires_at: Date;
@@ -88,6 +94,7 @@ const stopSchema = new Schema<IRouteStop>(
     longitude: { type: Number, required: true },
     total_qty: { type: Number, default: 0 },
     distance_from_previous_km: { type: Number, default: 0 },
+    duration_from_previous_min: { type: Number, default: null },
     completed_at: { type: Date, default: null },
   },
   { _id: false },
@@ -104,6 +111,8 @@ const routePlanSchema = new Schema<IRoutePlan>(
     godown: { type: godownSchema, required: true },
     stops: { type: [stopSchema], default: [] },
     total_distance_km: { type: Number, default: 0 },
+    total_duration_min: { type: Number, default: null },
+    distance_source: { type: String, enum: ["road", "straight"], default: "straight" },
     status: { type: String, enum: ROUTE_PLAN_STATUSES, default: "Active" },
     expires_at: { type: Date, required: true },
     created_by: { type: String, default: null },

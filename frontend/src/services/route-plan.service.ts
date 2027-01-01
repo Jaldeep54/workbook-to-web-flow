@@ -21,6 +21,8 @@ export type RouteStop = {
   longitude: number;
   total_qty: number;
   distance_from_previous_km: number;
+  /** Drive minutes from the previous stop; null on plans made without road data. */
+  duration_from_previous_min?: number | null;
   status: StopStatus;
   completed_at: string | null;
 };
@@ -47,6 +49,9 @@ export type RoutePlan = {
   godown: Godown;
   stops: RouteStop[];
   total_distance_km: number;
+  total_duration_min?: number | null;
+  /** "road" when optimised on Google road distances, "straight" on the straight line. */
+  distance_source?: "road" | "straight";
   status: "Active" | "Closed";
   expired: boolean;
   expires_at: string;

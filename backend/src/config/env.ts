@@ -74,6 +74,13 @@ export const schema = z.object({
   ADMIN_PASSWORD: z.string().min(8).default("Dipak@123"),
   ADMIN_FULL_NAME: z.string().default("Klinzo Administrator"),
 
+  /**
+   * Server-side Google Maps key with the Routes API enabled. Optional: without
+   * it routes are still optimised, on straight-line instead of road distance.
+   * Never expose this key to the browser.
+   */
+  GOOGLE_MAPS_SERVER_KEY: blankIsUnset(z.string()),
+
   SUPABASE_URL: z.string().optional(),
   SUPABASE_SERVICE_ROLE_KEY: z.string().optional(),
 });

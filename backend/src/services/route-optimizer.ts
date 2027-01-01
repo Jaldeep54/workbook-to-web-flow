@@ -10,10 +10,14 @@
  *    move helps. Not provably optimal, but within a few percent in practice
  *    for the 15–40 stops a day involves.
  *
- * Distances are great-circle (haversine) kilometres. They rank routes well
- * but are not road distances; the driver's map draws the real road route.
+ * By default distances are great-circle (haversine) kilometres. Callers that
+ * have real road distances (see road-distance.service.ts) pass them as a
+ * `DistanceMatrix`, and the optimizer then ranks routes by road length instead.
  */
 export type Coordinate = { latitude: number; longitude: number };
+
+/** Road (or any) distances in km: `fromStart[i]` and `between[i][j]` (row = from). */
+export type DistanceMatrix = { fromStart: number[]; between: number[][] };
 
 const EARTH_RADIUS_KM = 6371.0088;
 const EXACT_LIMIT = 12;
@@ -39,20 +43,42 @@ export function pathLengthKm(start: Coordinate, stops: Coordinate[], order: numb
   return total;
 }
 
+/** Straight-line matrix, used when no road distances are available. */
+export function haversineMatrix(start: Coordinate, stops: Coordinate[]): DistanceMatrix {
+  return {
+    fromStart: stops.map((s) => haversineKm(start, s)),
+    between: stops.map((a) => stops.map((b) => haversineKm(a, b))),
+  };
+}
+
+/** Total length of start → stops[order[0]] → … measured on `matrix`. */
+export function matrixPathKm(matrix: DistanceMatrix, order: number[]): number {
+  let total = 0;
+  let previous = -1;
+  for (const index of order) {
+    total += previous === -1 ? matrix.fromStart[index] : matrix.between[previous][index];
+    previous = index;
+  }
+  return total;
+}
+
 /**
  * Returns the visiting order as indexes into `stops`.
  * Deterministic: ties resolve towards the lower index.
  */
-export function optimizeRoute(start: Coordinate, stops: Coordinate[]): number[] {
+export function optimizeRoute(
+  start: Coordinate,
+  stops: Coordinate[],
+  matrix: DistanceMatrix = haversineMatrix(start, stops),
+): number[] {
   const n = stops.length;
   if (n <= 1) return stops.map((_, i) => i);
-  return n <= EXACT_LIMIT ? solveExact(start, stops) : solveHeuristic(start, stops);
+  return n <= EXACT_LIMIT ? solveExact(n, matrix) : solveHeuristic(n, matrix);
 }
 
-function solveExact(start: Coordinate, stops: Coordinate[]): number[] {
-  const n = stops.length;
-  const d = stops.map((a) => stops.map((b) => haversineKm(a, b)));
-  const fromStart = stops.map((s) => haversineKm(start, s));
+function solveExact(n: number, matrix: DistanceMatrix): number[] {
+  const d = matrix.between;
+  const fromStart = matrix.fromStart;
 
   const full = 1 << n;
   // cost[mask][last]: shortest path from the godown visiting `mask`, ending at `last`.
@@ -91,18 +117,18 @@ function solveExact(start: Coordinate, stops: Coordinate[]): number[] {
   return order.reverse();
 }
 
-function solveHeuristic(start: Coordinate, stops: Coordinate[]): number[] {
-  const n = stops.length;
+function solveHeuristic(n: number, matrix: DistanceMatrix): number[] {
+  const { fromStart, between } = matrix;
 
   // Nearest-neighbour seed.
-  const remaining = new Set(stops.map((_, i) => i));
+  const remaining = new Set(Array.from({ length: n }, (_, i) => i));
   const order: number[] = [];
-  let here: Coordinate = start;
+  let here = -1;
   while (remaining.size) {
     let best = -1;
     let bestDistance = Infinity;
     for (const i of remaining) {
-      const distance = haversineKm(here, stops[i]);
+      const distance = here === -1 ? fromStart[i] : between[here][i];
       if (distance < bestDistance - 1e-12) {
         best = i;
         bestDistance = distance;
@@ -110,10 +136,15 @@ function solveHeuristic(start: Coordinate, stops: Coordinate[]): number[] {
     }
     order.push(best);
     remaining.delete(best);
-    here = stops[best];
+    here = best;
   }
 
-  const point = (position: number): Coordinate => (position < 0 ? start : stops[order[position]]);
+  // Position -1 is the godown. Reversing a segment is only exact on symmetric
+  // distances, so the 2-opt test uses the two-way average (one-way streets make
+  // road distances slightly asymmetric); or-opt measures true path length.
+  const node = (position: number) => (position < 0 ? -1 : order[position]);
+  const edge = (a: number, b: number) =>
+    a === -1 ? fromStart[b] : (between[a][b] + between[b][a]) / 2;
   const MAX_PASSES = 200;
 
   for (let pass = 0; pass < MAX_PASSES; pass++) {
@@ -122,11 +153,11 @@ function solveHeuristic(start: Coordinate, stops: Coordinate[]): number[] {
     // 2-opt: reverse the segment order[i..j] when that shortens the path.
     for (let i = 0; i < n - 1; i++) {
       for (let j = i + 1; j < n; j++) {
-        const before = haversineKm(point(i - 1), point(i));
-        const after = haversineKm(point(i - 1), point(j));
+        const before = edge(node(i - 1), node(i));
+        const after = edge(node(i - 1), node(j));
         // The open end has no edge after position n-1.
-        const tailBefore = j + 1 < n ? haversineKm(point(j), point(j + 1)) : 0;
-        const tailAfter = j + 1 < n ? haversineKm(point(i), point(j + 1)) : 0;
+        const tailBefore = j + 1 < n ? edge(node(j), node(j + 1)) : 0;
+        const tailAfter = j + 1 < n ? edge(node(i), node(j + 1)) : 0;
         if (after + tailAfter < before + tailBefore - 1e-9) {
           reverse(order, i, j);
           improved = true;
@@ -138,13 +169,13 @@ function solveHeuristic(start: Coordinate, stops: Coordinate[]): number[] {
     for (let from = 0; from < n; from++) {
       const stop = order[from];
       const rest = order.filter((_, position) => position !== from);
-      const currentLength = pathLengthKm(start, stops, order);
+      const currentLength = matrixPathKm(matrix, order);
       let bestPosition = from;
       let bestLength = currentLength;
       for (let to = 0; to <= rest.length; to++) {
         if (to === from) continue;
         const candidate = [...rest.slice(0, to), stop, ...rest.slice(to)];
-        const length = pathLengthKm(start, stops, candidate);
+        const length = matrixPathKm(matrix, candidate);
         if (length < bestLength - 1e-9) {
           bestLength = length;
           bestPosition = to;

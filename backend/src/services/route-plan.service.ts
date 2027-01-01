@@ -12,7 +12,8 @@ import { Shop } from "../models/shop.model.js";
 import { ApiError } from "../utils/api-error.js";
 import { round2, todayIso } from "../utils/date.js";
 import { setOrderDelivered, setOrderStatus, type Actor } from "./order.service.js";
-import { haversineKm, optimizeRoute } from "./route-optimizer.js";
+import { fetchRoadMatrix } from "./road-distance.service.js";
+import { haversineMatrix, optimizeRoute } from "./route-optimizer.js";
 
 const GODOWN_KEY = "godown";
 /** A shared link keeps working this many days after the plan's delivery date. */
@@ -119,18 +120,27 @@ export async function createRoutePlan(input: CreatePlanInput) {
     );
   }
 
-  const sequence = optimizeRoute(
-    godown,
-    routable.map((r) => ({ latitude: r.shop.latitude, longitude: r.shop.longitude })),
-  );
+  const points = routable.map((r) => ({ latitude: r.shop.latitude, longitude: r.shop.longitude }));
+  // Real road distances when Google is configured and reachable; otherwise the
+  // straight line, so creating a route never depends on the external service.
+  const road = await fetchRoadMatrix(godown, points);
+  const distances = road?.distance ?? haversineMatrix(godown, points);
+  const sequence = optimizeRoute(godown, points, distances);
 
-  let previous: { latitude: number; longitude: number } = godown;
+  let previousIndex = -1;
   let totalKm = 0;
+  let totalMin = 0;
   const stops: IRouteStop[] = sequence.map((index, position) => {
     const { order, shop } = routable[index];
-    const leg = haversineKm(previous, shop);
+    const leg = previousIndex === -1 ? distances.fromStart[index] : distances.between[previousIndex][index];
+    const minutes = road
+      ? previousIndex === -1
+        ? road.duration.fromStart[index]
+        : road.duration.between[previousIndex][index]
+      : null;
     totalKm += leg;
-    previous = shop;
+    if (minutes != null) totalMin += minutes;
+    previousIndex = index;
     return {
       _id: randomUUID(),
       sequence: position + 1,
@@ -145,6 +155,7 @@ export async function createRoutePlan(input: CreatePlanInput) {
       longitude: shop.longitude,
       total_qty: order.total_qty ?? 0,
       distance_from_previous_km: round2(leg),
+      duration_from_previous_min: minutes == null ? null : Math.round(minutes),
       completed_at: null,
     };
   });
@@ -158,6 +169,8 @@ export async function createRoutePlan(input: CreatePlanInput) {
     godown,
     stops,
     total_distance_km: round2(totalKm),
+    total_duration_min: road ? Math.round(totalMin) : null,
+    distance_source: road ? "road" : "straight",
     status: "Active",
     expires_at: planExpiry(input.date),
     created_by: input.actor?.fullName ?? null,
@@ -230,6 +243,7 @@ function shape(plan: IRoutePlan, statuses: Map<string, StopStatus>, internal: bo
         longitude: stop.longitude,
         total_qty: stop.total_qty,
         distance_from_previous_km: stop.distance_from_previous_km,
+        duration_from_previous_min: stop.duration_from_previous_min ?? null,
         status,
         completed_at: stop.completed_at,
       };
@@ -249,6 +263,8 @@ function shape(plan: IRoutePlan, statuses: Map<string, StopStatus>, internal: bo
     godown: plan.godown,
     stops,
     total_distance_km: plan.total_distance_km,
+    total_duration_min: plan.total_duration_min ?? null,
+    distance_source: plan.distance_source ?? "straight",
     status: plan.status,
     expired,
     expires_at: plan.expires_at,

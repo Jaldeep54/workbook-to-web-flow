@@ -113,6 +113,7 @@ export function DriverRoutePage({ token }: { token: string }) {
             <p className="text-sm text-muted-foreground">
               {dateLabel(plan.plan_date)}
               {plan.driver_name ? ` · ${plan.driver_name}` : ""} · {plan.total_distance_km} km
+              {plan.total_duration_min != null ? ` · ~${formatMinutes(plan.total_duration_min)} drive` : ""}
             </p>
           </div>
           <p className="shrink-0 text-right text-sm font-semibold">
@@ -192,6 +193,13 @@ export function DriverRoutePage({ token }: { token: string }) {
   );
 }
 
+function formatMinutes(total: number): string {
+  if (total < 60) return `${total} min`;
+  const hours = Math.floor(total / 60);
+  const minutes = total % 60;
+  return minutes ? `${hours} h ${minutes} min` : `${hours} h`;
+}
+
 function Screen({ children }: { children: React.ReactNode }) {
   return (
     <div className="min-h-screen bg-background">
@@ -221,6 +229,9 @@ function NextStopCard({
       {stop.address && <p className="mt-1 text-sm">{stop.address}</p>}
       <p className="mt-1 text-sm text-muted-foreground">
         {num(stop.total_qty)} units · order #{stop.order_no} · {stop.distance_from_previous_km} km
+        {stop.duration_from_previous_min != null
+          ? ` (~${formatMinutes(stop.duration_from_previous_min)})`
+          : ""}{" "}
         from previous
       </p>
 

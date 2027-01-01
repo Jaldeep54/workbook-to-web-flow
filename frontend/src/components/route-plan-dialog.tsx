@@ -107,7 +107,7 @@ export function RoutePlanDialog({
           </DialogTitle>
           <DialogDescription>
             {result
-              ? `${result.plan.stops.length} stops · about ${result.plan.total_distance_km} km, starting from ${result.plan.godown.name}`
+              ? `${result.plan.stops.length} stops · about ${result.plan.total_distance_km} km${result.plan.total_duration_min != null ? ` · ~${result.plan.total_duration_min} min drive` : ""}, starting from ${result.plan.godown.name}${result.plan.distance_source === "road" ? " (by road)" : " (straight-line estimate)"}`
               : `${candidates.length} orders selected for ${dateLabel(date)}. The route starts at the godown and visits every shop once, in the shortest order.`}
           </DialogDescription>
         </DialogHeader>

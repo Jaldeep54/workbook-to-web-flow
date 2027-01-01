@@ -179,3 +179,22 @@ format the Google Maps app copies — into the coordinate box under the map.
 Two Vercel projects from this one repository — the API and the web app —
 wired so the browser only ever talks to one origin. See
 [docs/VERCEL.md](VERCEL.md) for the full walkthrough.
+
+## Road distances for delivery routes (Google Routes API)
+
+Delivery routes are always optimised. With a server key they are optimised on
+**real road distance and drive time**; without one, on straight-line distance
+(plans are labelled "straight-line estimate"). A Google failure never blocks
+route creation — it falls back automatically.
+
+1. Open <https://console.cloud.google.com/> and select (or create) the project that already holds your Maps key. Billing must be enabled.
+2. **APIs & Services → Library** → search **Routes API** → **Enable**.
+3. **APIs & Services → Credentials → Create credentials → API key**. Name it `klinzo-routes-server`.
+4. Edit the key → **API restrictions → Restrict key → Routes API** only. (Do not reuse the browser key.)
+5. **Application restrictions:** for a fixed-IP server choose *IP addresses* and add the API's outbound IP. On Vercel/serverless (no fixed IP) leave it as *None* — the API restriction plus a quota (below) is your protection.
+6. **Quotas:** Routes API → *Compute Route Matrix* → set a daily element cap (e.g. 5,000) so a bug can't run up a bill.
+7. Put the key in `backend/.env` as `GOOGLE_MAPS_SERVER_KEY=...` (and in the hosting dashboard for production), then restart the backend. Never put it in a `VITE_` variable.
+
+Cost: billed per matrix element (origins × destinations). A 30-stop route is about
+31 × 31 ≈ 960 elements, sent as two requests. Google gives a monthly free allowance
+on this SKU, so check current pricing for your volume.
